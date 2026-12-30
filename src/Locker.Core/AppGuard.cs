@@ -18,30 +18,34 @@ public sealed class AppGuard(IAppHost host, TimeProvider time, string windowsFol
     readonly Dictionary<string, long> lastAttempt = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, long> since = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Returns the number of new attempts to open a blocked app.</summary>
-    public int Sweep(IReadOnlyCollection<string> blocked)
+    /// <summary>Closes blocked and quiet apps. Returns new attempts to open a blocked one, and the watched apps that are open.</summary>
+    public (int Attempts, IReadOnlyCollection<(string Name, int Id)> Running) Sweep(IReadOnlyCollection<string> blocked, IReadOnlyCollection<string>? watched = null, IReadOnlyCollection<string>? quiet = null)
     {
-        if (blocked.Count == 0) { since.Clear(); graced.Clear(); return 0; }
+        var names = blocked.Concat(quiet ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var watch = (watched ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (names.Count == 0) { since.Clear(); graced.Clear(); if (watch.Count == 0) return (0, []); }
 
-        var names = blocked.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var counted = blocked.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var running = new List<(string, int)>();
         foreach (var gone in since.Keys.Where(k => !names.Contains(k)).ToList()) since.Remove(gone);
         var added = names.Where(n => since.TryAdd(n, time.GetTimestamp())).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var attempts = 0;
 
         foreach (var app in host.List())
         {
+            if (Match(app, watch) is { } seen) running.Add((seen, app.Id));
             if (Match(app, names) is not { } name) continue;
             var key = (app.Id, app.Started);
             if (added.Contains(name)) graced.Add(key); // was open before: leave time to save work
             if (graced.Contains(key) && time.GetElapsedTime(since[name]) < Grace) continue;
-            if (!host.Close(app) || graced.Contains(key)) continue;
+            if (!host.Close(app) || graced.Contains(key) || !counted.Contains(name)) continue;
 
             // One launch often starts several processes; count it once.
             var now = time.GetTimestamp();
             if (!lastAttempt.TryGetValue(app.Name, out var before) || time.GetElapsedTime(before, now) > TimeSpan.FromSeconds(5)) attempts++;
             lastAttempt[app.Name] = now;
         }
-        return attempts;
+        return (attempts, running);
     }
 
     string? Match(RunningApp app, HashSet<string> names)

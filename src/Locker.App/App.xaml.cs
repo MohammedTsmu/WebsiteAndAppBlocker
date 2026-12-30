@@ -13,6 +13,8 @@ partial class App : Application
     MainWindow? window;
     AppModel model = null!;
     DateTime? reminded;
+    readonly HashSet<string> near = [];
+    bool vpnTold;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -23,6 +25,7 @@ partial class App : Application
         _ = Task.Run(() => { while (signal.WaitOne()) Dispatcher.Invoke(Open); });
 
         Texts.Use(Settings.Load().LanguageOrDefault);
+        Views.Motion.Wanted = demo || Settings.Load().Motion;
         model = new(demo ? new DemoBackend() : new ServiceBackend());
         window = new(model);
         window.LanguageChanged += BuildTray;
@@ -34,8 +37,8 @@ partial class App : Application
         await model.Refresh();
         if (!demo) await ImportOldLists();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        var busy = false;
-        timer.Tick += async (_, _) => { if (busy) return; busy = true; try { await model.Refresh(); } finally { busy = false; } };
+        var (busy, beats) = (false, 0);
+        timer.Tick += async (_, _) => { if (busy) return; busy = true; try { await model.Refresh(); if (!demo && ++beats % 5 == 0) await LookForVpn(); } finally { busy = false; } };
         timer.Start();
     }
 
@@ -76,17 +79,47 @@ partial class App : Application
 
     void Say(string key, params object[] args) => tray?.ShowBalloonTip(5000, Texts.Get("app"), Texts.Get(key, args), Forms.ToolTipIcon.None);
 
+    async Task LookForVpn()
+    {
+        if (!model.State.Locked) { vpnTold = false; model.VpnFound = false; return; }
+        if (!model.State.Options.WarnVpn) return;
+        model.VpnFound = await Task.Run(Vpn.Found);
+        if (!model.VpnNotice || vpnTold) return;
+        vpnTold = true;
+        if (!window!.IsActive) Say("say_vpn");
+    }
+
     void Announce(StateView before, StateView now)
     {
-        if (!before.Locked && now.Locked)
+        bool Shut(StateView s) => s.Locked && !s.OnBreak && !s.Resting;
+        if (!Shut(before) && Shut(now))
         {
-            if (now.Targets.Any(t => t.Enabled && t.Kind == TargetKind.App)) Say("say_start");
-            if (!model.IsDemo) OpenApps.AskToClose(now.Targets);
+            var apps = now.Targets.Where(t => t.Enabled && t.Kind == TargetKind.App).Select(t => t.Name).ToList();
+            if (apps.Count > 0) Say("say_start");
+            if (!model.IsDemo) OpenApps.AskToClose(now.Options.CloseVpn ? [.. apps, .. Catalog.VpnApps] : apps);
         }
         else if (before.Locked && !now.Locked) Say("say_end");
-        else if (now.Locked && Tries(now) > Tries(before)) Say("say_try", Texts.Clock(now.RemainingSeconds));
+        else if (!before.Resting && now.Resting) Say("say_rest", Texts.Minutes((now.RemainingSeconds + 30) / 60));
+        else if (Shut(now) && Tries(now) > Tries(before)) Say("say_try", Texts.Clock(now.RemainingSeconds));
 
-        if (now is { Locked: false, NextStart: { } next, Options.Notify: true } && next - DateTime.Now <= TimeSpan.FromMinutes(5) && reminded != next) { reminded = next; Say("say_soon"); }
+        foreach (var t in now.Targets.Where(t => t.Limit > 0))
+        {
+            int left = t.Limit * 60 - (now.Used?.GetValueOrDefault(t.Name) ?? 0), was = t.Limit * 60 - (before.Used?.GetValueOrDefault(t.Name) ?? 0);
+            if (left > 5 * 60) near.Remove(t.Name); // a new day, or a higher limit
+            else if (left > 0 && was > left && t.Limit > 5 && now.Options.NearLimit && near.Add(t.Name)) Say("say_near", t.Name, Texts.Minutes((left + 59) / 60));
+            else if (left <= 0 && was > 0)
+            {
+                Say("say_spent", t.Name);
+                if (!model.IsDemo) OpenApps.AskToClose([t.Name]);
+            }
+        }
+
+        var soon = now.Options.SoonMinutes;
+        if (now is { Locked: false, NextStart: { } next } && soon > 0 && next - DateTime.Now <= TimeSpan.FromMinutes(soon) && reminded != next)
+        {
+            reminded = next;
+            Say("say_soon", Texts.Minutes(Math.Max(1, (int)Math.Ceiling((next - DateTime.Now).TotalMinutes))));
+        }
 
         static int Tries(StateView s) => s.Days.Sum(d => d.Attempts);
     }

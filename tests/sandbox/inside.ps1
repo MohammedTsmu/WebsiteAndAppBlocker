@@ -34,14 +34,14 @@ try {
     # The schedule locks by itself. With waiting turned off, the sentence opens it at once.
     Check 'online the site resolves before the lock (skipped offline)' { (Address example.com) -or -not (Address github.com) }
     $slot = [int](Get-Date).DayOfWeek * 24 + (Get-Date).Hour
-    [void](Send @{command = 'options'; options = @{strict = $true; wait = $false; notify = $true}})
+    [void](Send @{command = 'options'; options = @{strict = $true; waitMinutes = 0}})
     [void](Send @{command = 'week'; hours = @($slot)})
     Check 'schedule locks by itself' { (Send @{command = 'state'}).state.locked -and (Text) -match '0\.0\.0\.0 example\.com' } 5
     [void](Send @{command = 'unlock-ask'})
     Check 'wrong sentence is refused' { (Send @{command = 'unlock-finish'; text = 'open'}).error -eq 'phrase' }
     Check 'right sentence unlocks and frees the site' { [void](Send @{command = 'unlock-finish'; text = 'I choose to stop now'}); -not (Send @{command = 'state'}).state.locked -and (Text) -notmatch 'example\.com' } 5
     [void](Send @{command = 'week'; hours = @()})
-    [void](Send @{command = 'options'; options = @{strict = $true; wait = $true; notify = $true}})
+    [void](Send @{command = 'options'; options = @{strict = $true; waitMinutes = 10}})
 
     Check 'lock starts' { (Send @{command = 'start'; minutes = 25}).state.locked }
     Check 'site is in the hosts file' { (Text) -match '0\.0\.0\.0 example\.com' -and (Text) -match '0\.0\.0\.0 www\.example\.com' } 5

@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Locker.App.Views;
 using Locker.Core;
 
 namespace Locker.App;
@@ -15,7 +16,8 @@ namespace Locker.App;
 partial class MainWindow : Window
 {
     readonly AppModel model;
-    bool turned;
+    string shown = "now";
+    double turned;
 
     public MainWindow(AppModel model)
     {
@@ -24,6 +26,8 @@ partial class MainWindow : Window
         DataContext = model;
         model.AskPassword = why => Task.FromResult(PasswordDialog.Ask(this, model, why));
         model.PropertyChanged += (_, _) => Follow();
+        model.Refused += () => { foreach (var m in (FrameworkElement[])[NowMessage, ListNote, WeekMessage, SettingsMessage, PhraseMessage]) Motion.Shake(m); };
+        Nav.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) => { if (FindIcon((DependencyObject)e.OriginalSource) is { } icon) Motion.Hop(icon); }));
         Week.Edited += async hours => { await model.Run(new("week", Hours: hours)); Week.Show(model.State.Week, force: true); };
         Wall.SizeChanged += (_, _) => SizeDoors();
         SizeDoors();
@@ -39,11 +43,22 @@ partial class MainWindow : Window
         Week.Show(model.State.Week);
         SizeDoors();
         ClockText.FontSize = model.Clock.Length > 7 ? 46 : model.Clock.Length > 5 ? 52 : 60;
-        if (turned == model.Blocking) return;
-        turned = model.Blocking;
-        var to = turned ? 90 : 0;
-        if (IsVisible && SystemParameters.ClientAreaAnimation) KeyTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(240)));
-        else { KeyTurn.BeginAnimation(RotateTransform.AngleProperty, null); KeyTurn.Angle = to; }
+        if (shown != model.Screen)
+        {
+            shown = model.Screen;
+            Dispatcher.InvokeAsync(() => { foreach (FrameworkElement s in Screens.Children) if (s.IsVisible) Motion.Appear(s); }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+        var turn = model.Blocking ? 90 : model.Resting ? 45 : 0;
+        if (turned == turn) return;
+        turned = turn;
+        Motion.Go(KeyIcon, RotateTransform.AngleProperty, turn, 300, ease: new BackEase { Amplitude = 0.5 }, target: KeyTurn);
+    }
+
+    static FrameworkElement? FindIcon(DependencyObject o)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            if (VisualTreeHelper.GetChild(o, i) is { } c && (c as System.Windows.Shapes.Path ?? FindIcon(c)) is { } found) return found;
+        return null;
     }
 
     internal void Fit(double width, double height)
@@ -62,6 +77,7 @@ partial class MainWindow : Window
         LangAr.IsChecked = Texts.Arabic;
         LangEn.IsChecked = !Texts.Arabic;
         Week.Build();
+        Groups.Items.Refresh();
         foreach (var r in model.Rows) r.ChangedAll();
         model.ChangedAll();
     }
@@ -104,6 +120,19 @@ partial class MainWindow : Window
     async void FinishUnlock(object s, RoutedEventArgs e) { if ((await model.Run(new("unlock-finish", PhraseBox.Text))).Ok) PhraseBox.Clear(); }
     void PhraseKey(object s, KeyEventArgs e) { if (e.Key == Key.Enter) FinishUnlock(s, e); }
 
+    void PasswordMenu(object s, RoutedEventArgs e)
+    {
+        if (!model.HasPassword) { ChangePassword(s, e); return; }
+        var menu = new ContextMenu { PlacementTarget = (UIElement)s, FontFamily = FontFamily, FontSize = 14, FlowDirection = FlowDirection };
+        var change = new MenuItem { Header = Texts.Get("pw_change") };
+        var drop = new MenuItem { Header = Texts.Get("pw_drop") };
+        change.Click += ChangePassword;
+        drop.Click += DropPassword;
+        menu.Items.Add(change);
+        menu.Items.Add(drop);
+        menu.IsOpen = true;
+    }
+
     async void ChangePassword(object s, RoutedEventArgs e)
     {
         if (PasswordDialog.AskNew(this) is not { } typed) return;
@@ -114,8 +143,8 @@ partial class MainWindow : Window
 
     async void Repair(object s, RoutedEventArgs e)
     {
-        if (model.IsDemo) { model.Message = Texts.Get("fix_done"); return; }
-        if (await Elevated(Path.Combine(AppContext.BaseDirectory, "Locker.Service.exe"), "--cleanup")) model.Message = Texts.Get("fix_done");
+        // During a lock the service puts its blocks back within seconds, freshly written.
+        if (model.IsDemo || await Elevated(Path.Combine(AppContext.BaseDirectory, "Locker.Service.exe"), "--cleanup")) model.Message = Texts.Get(model.Blocking ? "fix_again" : "fix_done");
     }
     async void StartService(object s, RoutedEventArgs e)
     {

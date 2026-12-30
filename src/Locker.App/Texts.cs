@@ -36,6 +36,12 @@ static class Texts
     public static string Clock(int seconds) => seconds >= 3600
         ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" : $"{seconds / 60:00}:{seconds % 60:00}";
 
+    static string Count(int n, string one, string two, string few, string many) => n switch { 1 => one, 2 => two, >= 3 and <= 10 => $"{n} {few}", _ => $"{n} {many}" };
+
+    /// <summary>For sentences. In Arabic the form used after "in", "after" and "for".</summary>
+    public static string Minutes(int n) => Arabic ? Count(n, "دقيقة واحدة", "دقيقتين", "دقائق", "دقيقة") : n == 1 ? "1 minute" : $"{n} minutes";
+    public static string Times(int n) => Arabic ? Count(n, "مرة واحدة", "مرتين", "مرات", "مرة") : $"{n} times";
+
     public static string Hours(int n) => Arabic
         ? n switch { 1 => "ساعة واحدة", 2 => "ساعتان", >= 3 and <= 10 => $"{n} ساعات", _ => $"{n} ساعة" }
         : n == 1 ? "1 hour" : $"{n} hours";

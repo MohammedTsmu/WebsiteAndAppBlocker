@@ -100,6 +100,21 @@ public static class Catalog
         ["chat"] = ["discord.com", "telegram.org", "whatsapp.com", "Discord.exe", "Telegram.exe", "WhatsApp.exe"],
     };
 
+    /// <summary>Programs that carry traffic around the hosts file or the network.</summary>
+    public static readonly string[] VpnApps =
+    [
+        "psiphon3", "psiphon-tunnel-core", "tor", "lantern", "ultrasurf", "freegate", "openvpn-gui", "openvpn", "wireguard", "hiddify", "v2rayn", "nekoray", "nekobox",
+        "clash-verge", "clash for windows", "shadowsocks", "protonvpn", "protonvpn.client", "nordvpn", "expressvpn", "expressvpn.browserhelper", "surfshark", "windscribe", "tunnelbear",
+        "cyberghost", "vyprvpn", "hsscp", "cloudflare warp", "pia-client", "mullvad vpn", "hide.me", "urban-vpn", "browsec", "betternet",
+    ];
+
+    /// <summary>For browser policies, where a name also covers everything under it.</summary>
+    public static IReadOnlyList<string> Shortest(IEnumerable<string> sites)
+    {
+        var all = sites.SelectMany(s => Related.TryGetValue(s, out var more) ? [s, .. more] : new[] { s }).ToHashSet();
+        return [.. all.Where(d => !all.Any(o => d.EndsWith("." + o))).Order(StringComparer.Ordinal)];
+    }
+
     public static IEnumerable<string> Expand(string domain)
     {
         yield return domain;

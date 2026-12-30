@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Locker.App.Views">
   <SolidColorBrush x:Key="Ink" Color="#14252F" />
   <SolidColorBrush x:Key="InkSoft" Color="#21394A" />
   <SolidColorBrush x:Key="Inside" Color="#1B313D" />
@@ -10,6 +10,11 @@
   <SolidColorBrush x:Key="Door" Color="#2B6C99" />
   <SolidColorBrush x:Key="DoorEdge" Color="#1D5075" />
   <SolidColorBrush x:Key="Tag" Color="#FF9C3F" />
+  <SolidColorBrush x:Key="Rest" Color="#8FC3E3" />
+  <SolidColorBrush x:Key="Part" Color="#8FA3AC" />
+  <SolidColorBrush x:Key="Bone" Color="#4A6878" />
+  <SolidColorBrush x:Key="LogoFrame" Color="#4A6878" />
+  <SolidColorBrush x:Key="Soft" Color="#465B66" />
   <SolidColorBrush x:Key="Off" Color="#6B7F89" />
   <SolidColorBrush x:Key="CellOff" Color="#F1F5F6" />
   <SolidColorBrush x:Key="CellEdge" Color="#A9B8BE" />
@@ -45,20 +50,30 @@
   <Style x:Key="Quiet" TargetType="ButtonBase" BasedOn="{StaticResource Primary}">
     <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{StaticResource Ink}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Padding" Value="16,0" /><Setter Property="MinHeight" Value="44" />
   </Style>
+  <Style x:Key="Step" TargetType="ButtonBase" BasedOn="{StaticResource Quiet}">
+    <Setter Property="Width" Value="44" /><Setter Property="Padding" Value="0" /><Setter Property="FontSize" Value="20" /><Setter Property="FontWeight" Value="Bold" />
+    <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="BorderBrush" Value="{StaticResource Part}" /><Setter Property="Foreground" Value="{StaticResource Part}" /></Trigger></Style.Triggers>
+  </Style>
   <Style x:Key="Chip" TargetType="RadioButton" BasedOn="{StaticResource Quiet}">
     <Setter Property="Padding" Value="12,0" /><Setter Property="Margin" Value="3,0" />
     <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource Ink}" /><Setter Property="Foreground" Value="White" /></Trigger></Style.Triggers>
   </Style>
   <Style x:Key="Nav" TargetType="RadioButton" BasedOn="{StaticResource Primary}">
     <Setter Property="Background" Value="{StaticResource InkSoft}" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="14,0" /><Setter Property="Height" Value="56" />
-    <Setter Property="Margin" Value="0,0,0,10" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Margin" Value="0,0,0,8" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+      <StackPanel Orientation="Horizontal">
+        <Path x:Name="Icon" Width="24" Height="24" Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=RadioButton}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="2.6" />
+        <TextBlock Text="{Binding}" VerticalAlignment="Center" Margin="10,0,0,0" />
+      </StackPanel>
+    </DataTemplate></Setter.Value></Setter>
     <Style.Triggers><Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource Tag}" /><Setter Property="Foreground" Value="{StaticResource Ink}" /></Trigger></Style.Triggers>
   </Style>
   <Style x:Key="Switch" TargetType="CheckBox">
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="Cursor" Value="Hand" /><Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-      <Border x:Name="T" Width="56" Height="32" CornerRadius="4" Background="{StaticResource Off}" Padding="4"><Border x:Name="K" Width="24" Height="24" CornerRadius="2" Background="White" HorizontalAlignment="Left" /></Border>
-      <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="T" Property="Background" Value="{StaticResource Door}" /><Setter TargetName="K" Property="HorizontalAlignment" Value="Right" /></Trigger></ControlTemplate.Triggers>
+      <Border x:Name="T" Width="56" Height="32" CornerRadius="4" Background="{StaticResource Off}" Padding="4"><v:Slide x:Name="K"><Border Width="24" Height="24" CornerRadius="2" Background="White" /></v:Slide></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="T" Property="Background" Value="{StaticResource Door}" /><Setter TargetName="K" Property="On" Value="True" /></Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="Field" TargetType="Control">

@@ -105,12 +105,12 @@ public class AppGuardTests
     public void Open_apps_get_time_to_save_but_new_ones_close_at_once()
     {
         apps.Open("steam");
-        Assert.Equal(0, guard.Sweep(["Steam"]));
+        Assert.Equal(0, guard.Sweep(["Steam"]).Attempts);
         apps.Open("steam");
-        Assert.Equal(1, guard.Sweep(["Steam"]));
+        Assert.Equal(1, guard.Sweep(["Steam"]).Attempts);
         Assert.Single(apps.Running);
         clock.Go(AppGuard.Grace);
-        Assert.Equal(0, guard.Sweep(["Steam"]));
+        Assert.Equal(0, guard.Sweep(["Steam"]).Attempts);
         Assert.Empty(apps.Running);
     }
 
@@ -129,7 +129,7 @@ public class AppGuardTests
     {
         guard.Sweep(["Steam"]);
         apps.Open("homework", original: "steam");
-        Assert.Equal(1, guard.Sweep(["Steam"]));
+        Assert.Equal(1, guard.Sweep(["Steam"]).Attempts);
     }
 
     [Fact]
@@ -151,7 +151,32 @@ public class AppGuardTests
     {
         guard.Sweep(["chrome"]);
         apps.Open("chrome"); apps.Open("chrome"); apps.Open("chrome");
-        Assert.Equal(1, guard.Sweep(["chrome"]));
+        Assert.Equal(1, guard.Sweep(["chrome"]).Attempts);
         Assert.Equal(3, apps.Closed.Count);
+    }
+
+    [Fact]
+    public void Watched_apps_are_reported_and_vpn_programs_close_without_counting_as_tries()
+    {
+        var clock = new FakeClock(); var apps = new FakeApps();
+        var guard = new AppGuard(apps, clock, @"C:\Windows");
+        apps.Open("Steam"); apps.Open("Psiphon3");
+        var (tries, running) = guard.Sweep([], ["steam"], ["psiphon3"]);
+        Assert.Equal((0, "steam"), (tries, running.Single().Name.ToLowerInvariant()));
+        clock.Go(TimeSpan.FromSeconds(31)); guard.Sweep([], ["steam"], ["psiphon3"]);
+        apps.Open("Psiphon3");
+        Assert.Equal(0, guard.Sweep([], ["steam"], ["psiphon3"]).Attempts);
+        Assert.Equal(["Psiphon3", "Psiphon3"], apps.Closed);
+    }
+
+    [Fact]
+    public void Browser_list_leaves_other_peoples_entries_alone()
+    {
+        var now = new Dictionary<string, string> { ["1"] = "school-rule.com", ["90001"] = "x.com", ["90002"] = "old.com" };
+        var (delete, write) = PolicyList.Plan(now, ["x.com"]);
+        Assert.Equal(["90002"], delete); Assert.Empty(write);
+        (delete, write) = PolicyList.Plan(now, []);
+        Assert.Equal(["90001", "90002"], delete.Order());
+        Assert.Equal("new.com", PolicyList.Plan(now, ["new.com"]).Write["90001"]);
     }
 }

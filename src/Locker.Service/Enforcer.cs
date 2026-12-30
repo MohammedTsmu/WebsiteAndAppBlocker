@@ -13,31 +13,40 @@ sealed class Enforcer(Engine engine, IAppHost apps, TimeProvider time, ILogger<E
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
-        string? last = null;
+        string? last = null, lastSites = null;
         var sinceCheck = 0;
         do
         {
+            var wanted = engine.Wanted();
             try
             {
-                var (domains, names) = engine.Wanted();
+                var domains = wanted.Domains;
+                var sites = string.Join('|', wanted.BrowserSites);
+                if (sites != lastSites || sinceCheck == 0) { ApplyPolicy(wanted.BrowserSites); lastSites = sites; }
                 var key = string.Join('|', domains);
                 if (key != last || ++sinceCheck >= 5) // re-check now and then, in case the file was edited
                 {
                     if (hosts.Apply(domains)) Native.DnsFlushResolverCache();
                     (last, sinceCheck, engine.Problem) = (key, 0, null);
                 }
-                engine.Tick(guard.Sweep(names));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Usually antivirus holding the hosts file. Tell the person instead of failing silently.
                 if (engine.Problem is null) log.LogWarning(e, "Could not update the hosts file");
                 (engine.Problem, last) = ("hosts", null);
-                engine.Tick();
             }
+            var (attempts, running) = guard.Sweep(wanted.Apps, wanted.Watched, wanted.VpnApps);
+            engine.Tick(attempts, running);
         }
         while (await Wait(timer, stop));
         engine.Flush();
+    }
+
+    void ApplyPolicy(IReadOnlyList<string> sites)
+    {
+        try { BrowserPolicy.Apply(sites); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { log.LogWarning(e, "Could not update the browser policy"); }
     }
 
     static async Task<bool> Wait(PeriodicTimer timer, CancellationToken stop)

@@ -28,7 +28,11 @@ var thread = new Thread(() =>
         Shoot(language, "list", new());
         Shoot(language, "week", new());
         Shoot(language, "log", new());
-        Shoot(language, "guard", new());
+        Shoot(language, "settings", new());
+        Shoot(language, "loading", new(), "LOADING");
+        Shoot(language, "rest", new(), "start", "+", "+", "+", "+", "+");
+        Shoot(language, "vpn", new(), "start", "VPN");
+        Shoot(language, "refused", new(), "start", "REFUSED");
         Shoot(language, "unlock", new(), "start");
         Shoot(language, "waiting", new(), "start", "unlock-ask");
         var clock = new Skip();
@@ -47,11 +51,14 @@ void Shoot(string language, string name, Skip clock, params string[] steps)
 {
     var model = new AppModel(new DemoBackend(clock, steps.Contains("EMPTY")));
     var window = new MainWindow(model);
-    model.Refresh().Wait();
+    if (!steps.Contains("LOADING")) model.Refresh().Wait();
     foreach (var s in steps)
         if (s == "+") { clock.By += TimeSpan.FromMinutes(11); model.Refresh().Wait(); }
-        else if (s is not ("EMPTY" or "SMALL")) model.Run(new(s, Minutes: 50)).Wait();
-    model.Screen = name switch { "running" or "empty" or "small" => "now", "waiting" or "ready" => "unlock", _ => name };
+        else if (s == "VPN") model.VpnFound = true;
+        else if (s is not ("EMPTY" or "SMALL" or "LOADING" or "REFUSED")) model.Run(s == "start" ? new(s, Flag: true) : new(s)).Wait();
+    model.Screen = name switch { "running" or "empty" or "small" or "loading" or "rest" or "vpn" => "now", "refused" => "settings", "waiting" or "ready" => "unlock", _ => name };
+
+    if (name == "refused") model.SettingGroups[1].Rows[0].Flip!.Execute(null);
 
     var root = (FrameworkElement)window.Content;
     window.Content = null;

@@ -1,9 +1,15 @@
 namespace Locker.Core;
 
-/// <summary>All the rules in one place: sessions, schedule, early unlock, breaks, passwords and history.</summary>
+/// <summary>What Windows should look like now. Watched apps have a daily limit that is not used up.</summary>
+public sealed record Wanted(IReadOnlyList<string> Domains, IReadOnlyList<string> Apps, IReadOnlyList<string> Watched, IReadOnlyList<string> VpnApps, IReadOnlyList<string> BrowserSites);
+
+/// <summary>
+/// All the rules in one place. When two of them meet, the stricter one wins:
+/// a scheduled hour outranks the rest between rounds, and a used-up daily limit outranks both.
+/// </summary>
 public sealed class Engine
 {
-    public const int WaitSeconds = 10 * 60, ReadySeconds = 10 * 60, BreakLength = 5 * 60;
+    public const int ReadySeconds = 10 * 60, MaxLimit = 24 * 60;
     const int MaxFailures = 5, HoursInWeek = 168, MaxTargets = 500;
 
     readonly Lock gate = new();
@@ -13,6 +19,7 @@ public sealed class Engine
     long lastTick, lastSave;
     int failures;
     long failedAt;
+    (int Id, long At)? front;
 
     public string? Problem { get; set; }
 
@@ -21,12 +28,12 @@ public sealed class Engine
         this.store = store;
         this.time = time;
         s = store.Load();
+        s.Options = s.Options.Clean();
         lastTick = lastSave = time.GetTimestamp();
 
         // Time passes while the computer is off. A clock set backwards never adds time.
         var away = s.SavedUtc == default ? 0 : Math.Max(0, (time.GetUtcNow().UtcDateTime - s.SavedUtc).TotalSeconds);
-        s.SessionSeconds = Math.Max(0, s.SessionSeconds - away);
-        s.BreakSeconds = Math.Max(0, s.BreakSeconds - away);
+        Pass(away);
         if (s.UnlockSeconds is { } u) s.UnlockSeconds = u - away;
         Settle();
     }
@@ -35,27 +42,38 @@ public sealed class Engine
     static int Slot(DateTime t) => (int)t.DayOfWeek * 24 + t.Hour;
     bool Scheduled => s.Week.Contains(Slot(Now)) && !(s.SkipScheduleUntil > Now);
     bool Locked => s.SessionSeconds > 0 || Scheduled;
-    bool Blocking => Locked && s.BreakSeconds <= 0;
+    bool Resting => s.Resting && s.SessionSeconds > 0 && !Scheduled;
+    bool Blocking => Locked && !Resting && s.BreakSeconds <= 0;
+    string DayKey => Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    double UsedSeconds(string app) => s.UsedDay == DayKey ? s.Used.GetValueOrDefault(app.ToLowerInvariant()) : 0;
+    bool Spent(Target t) => t.Limit > 0 && UsedSeconds(t.Name) >= t.Limit * 60;
 
-    public (IReadOnlyList<string> Domains, IReadOnlyList<string> Apps) Wanted()
+    public Wanted Wanted()
     {
         lock (gate)
         {
-            if (!Blocking) return ([], []);
-            var on = s.Targets.Where(t => t.Enabled).ToList();
-            return (on.Where(t => t.Kind == TargetKind.Site).SelectMany(t => Catalog.Expand(t.Name)).Distinct().ToList(),
-                    on.Where(t => t.Kind == TargetKind.App).Select(t => t.Name).ToList());
+            var sites = s.Targets.Where(t => t.Enabled && t.Kind == TargetKind.Site).Select(t => t.Name).ToList();
+            var apps = s.Targets.Where(t => t.Kind == TargetKind.App).ToLookup(t => Spent(t) || (Blocking && t.Enabled));
+            return new(
+                Blocking ? [.. sites.SelectMany(Catalog.Expand).Distinct()] : [],
+                [.. apps[true].Select(t => t.Name)],
+                [.. apps[false].Where(t => t.Limit > 0).Select(t => t.Name)],
+                Blocking && (s.Options.CloseVpn || s.VpnOff) ? Catalog.VpnApps : [],
+                // An open browser notices a change only when it is opened again, so this stays the same for the whole lock.
+                Locked && s.Options.Browser ? Catalog.Shortest(sites) : []);
         }
     }
 
-    public void Tick(int attempts = 0)
+    /// <param name="attempts">New attempts to open a blocked app.</param>
+    /// <param name="running">Watched apps that are open.</param>
+    public void Tick(int attempts = 0, IReadOnlyCollection<(string Name, int Id)>? running = null)
     {
         lock (gate)
         {
             var now = time.GetTimestamp();
             var passed = Math.Max(0, time.GetElapsedTime(lastTick, now).TotalSeconds);
             lastTick = now;
-            var before = (Locked, s.BreakSeconds > 0, s.UnlockSeconds is null);
+            var before = (Locked, Blocking, s.UnlockSeconds is null);
 
             if (Blocking || attempts > 0)
             {
@@ -63,13 +81,47 @@ public sealed class Engine
                 if (Blocking) day.FocusSeconds += Math.Min(passed, 5); // sleep is not focus
                 day.Attempts += attempts;
             }
-            s.SessionSeconds = Math.Max(0, s.SessionSeconds - passed);
-            s.BreakSeconds = Math.Max(0, s.BreakSeconds - passed);
+            if (running is { Count: > 0 }) Count(running, Math.Min(passed, 5));
+            Pass(passed);
             if (s.UnlockSeconds is { } u) s.UnlockSeconds = u - passed;
             Settle();
 
-            if (before != (Locked, s.BreakSeconds > 0, s.UnlockSeconds is null) || time.GetElapsedTime(lastSave, now).TotalSeconds >= 15) Save();
+            if (before != (Locked, Blocking, s.UnlockSeconds is null) || time.GetElapsedTime(lastSave, now).TotalSeconds >= 15) Save();
         }
+    }
+
+    // The window says which program is in front. Without it every open minute counts, so closing the window gains nothing.
+    void Count(IReadOnlyCollection<(string Name, int Id)> running, double seconds)
+    {
+        if (s.UsedDay != DayKey) (s.UsedDay, s.Used) = (DayKey, []);
+        var known = front is { } f && time.GetElapsedTime(f.At).TotalSeconds <= 5;
+        foreach (var name in running.Where(r => !known || r.Id == front!.Value.Id).Select(r => r.Name.ToLowerInvariant()).Distinct())
+            s.Used[name] = s.Used.GetValueOrDefault(name) + seconds;
+    }
+
+    // Walks through breaks, rounds and rests, however much time has passed. A break holds the lock's own time.
+    void Pass(double seconds)
+    {
+        var free = Math.Min(seconds, s.BreakSeconds);
+        s.BreakSeconds -= free;
+        seconds -= free;
+        while (seconds > 0 && s.SessionSeconds > 0)
+        {
+            var step = Math.Min(seconds, s.SessionSeconds);
+            s.SessionSeconds -= step;
+            seconds -= step;
+            if (s.SessionSeconds < 0.001) NextPart();
+        }
+    }
+
+    void NextPart()
+    {
+        s.SessionSeconds = 0;
+        if (!s.Resting && s.Round >= s.Rounds) s.Round = 0;
+        if (s.Round == 0) return;
+        if (s.Resting) s.Round++;
+        s.Resting = !s.Resting;
+        s.SessionSeconds = s.SessionLength = (s.Resting ? s.RoundRest : s.RoundFocus) * 60;
     }
 
     public void Flush() { lock (gate) Save(); }
@@ -80,6 +132,7 @@ public sealed class Engine
     {
         lock (gate)
         {
+            if (r.Front is { } id) front = (id, time.GetTimestamp());
             string? text = null;
             var error = r.Command switch
             {
@@ -87,9 +140,12 @@ public sealed class Engine
                 "add" => Add(r),
                 "enable" => Enable(r),
                 "remove" => Remove(r),
+                "limit" => SetLimit(r),
                 "week" => SetWeek(r),
                 "options" => SetOptions(r),
                 "start" => Start(r),
+                "resume" => Resume(),
+                "vpn-off" => VpnOff(),
                 "unlock-ask" => AskUnlock(),
                 "unlock-cancel" => CancelUnlock(),
                 "unlock-finish" => FinishUnlock(r),
@@ -134,8 +190,19 @@ public sealed class Engine
     string? Remove(Request r)
     {
         if (FindByText(r) is not (>= 0 and var at)) return "missing";
-        if (Weaken(r) is { } no) return no;
+        if (Weaken(r, s.Targets[at]) is { } no) return no;
         s.Targets.RemoveAt(at);
+        return null;
+    }
+
+    string? SetLimit(Request r)
+    {
+        if (FindByText(r) is not (>= 0 and var at)) return "missing";
+        var t = s.Targets[at];
+        if (t.Kind != TargetKind.App || r.Minutes is not (>= 0 and <= MaxLimit and var minutes)) return "invalid";
+        var weaker = t.Limit > 0 && (minutes == 0 || minutes > t.Limit);
+        if (weaker && Weaken(r, t) is { } no) return no;
+        s.Targets[at] = t with { Limit = minutes };
         return null;
     }
 
@@ -154,25 +221,47 @@ public sealed class Engine
 
     string? SetOptions(Request r)
     {
-        if (r.Options is not { } o) return "invalid";
-        if (((s.Options.Strict && !o.Strict) || (s.Options.Wait && !o.Wait)) && Weaken(r) is { } no) return no;
+        if (r.Options?.Clean() is not { } o) return "invalid";
+        // Strict mode also protects a daily limit that is used up.
+        if (s.Options.Strict && !o.Strict && s.Targets.Any(Spent)) return "limit-spent";
+        if (s.Options.Loosens(o) && Weaken(r) is { } no) return no;
         s.Options = o;
         return null;
     }
 
     string? Start(Request r)
     {
-        if (r.Minutes is not (>= 1 and <= 12 * 60 and var minutes)) return "invalid";
+        var rounds = r.Flag == true;
+        var minutes = rounds ? s.Options.Focus : r.Minutes ?? 0;
+        if (minutes is < 1 or > 12 * 60) return "invalid";
         if (!s.Targets.Any(t => t.Enabled)) return "nothing";
         if (!Locked) s.BreakUsed = false;
-        s.SessionSeconds = Math.Max(s.SessionSeconds, minutes * 60); // starting again never shortens
+        if (s.SessionSeconds > 0 && (rounds || s.Round > 0)) return "locked";
+        if (rounds) (s.Round, s.Rounds, s.RoundFocus, s.RoundRest, s.Resting) = (1, s.Options.Rounds, s.Options.Focus, s.Options.Rest, false);
+        if (minutes * 60 > s.SessionSeconds) s.SessionSeconds = s.SessionLength = minutes * 60; // starting again never shortens
+        return null;
+    }
+
+    /// <summary>Ends the rest or the break early and locks again.</summary>
+    string? Resume()
+    {
+        if (s.BreakSeconds > 0) { s.BreakSeconds = 0; return null; }
+        if (!Resting) return "invalid";
+        NextPart();
+        return null;
+    }
+
+    string? VpnOff()
+    {
+        if (!Locked) return "unlocked";
+        s.VpnOff = true;
         return null;
     }
 
     string? AskUnlock()
     {
         if (!Locked) return "unlocked";
-        s.UnlockSeconds ??= s.Options.Wait ? WaitSeconds : 0;
+        s.UnlockSeconds ??= s.Options.WaitMinutes * 60;
         return null;
     }
 
@@ -185,7 +274,7 @@ public sealed class Engine
         if (!Phrase.Matches(r.Text)) return "phrase";
         if (CheckPassword(r) is { } no) return no;
         if (Scheduled) s.SkipScheduleUntil = BlockEnd();
-        s.SessionSeconds = 0;
+        (s.SessionSeconds, s.Round, s.Resting) = (0, 0, false);
         Settle();
         return null;
     }
@@ -193,9 +282,11 @@ public sealed class Engine
     string? TakeBreak()
     {
         if (!Locked) return "unlocked";
+        if (s.Round > 0) return "break-rounds"; // rounds have their own rests
+        if (s.Options.BreakMinutes == 0) return "break-off";
         if (s.BreakUsed) return "break-used";
         s.BreakUsed = true;
-        s.BreakSeconds = BreakLength;
+        s.BreakSeconds = s.Options.BreakMinutes * 60;
         return null;
     }
 
@@ -236,7 +327,9 @@ public sealed class Engine
     // ---- Rules ----
 
     /// <summary>Anything that makes blocking weaker passes through here.</summary>
-    string? Weaken(Request r) => Locked && s.Options.Strict ? "strict" : CheckPassword(r);
+    string? Weaken(Request r, Target? about = null) =>
+        s.Options.Strict && about is not null && Spent(about) ? "limit-spent"
+        : s.Options.Strict && Locked ? "strict" : CheckPassword(r);
 
     string? CheckPassword(Request r)
     {
@@ -269,6 +362,13 @@ public sealed class Engine
         return end;
     }
 
+    DateTime BlockBegin()
+    {
+        var begin = HourStart();
+        for (var i = 0; i < HoursInWeek && s.Week.Contains(Slot(begin.AddHours(-1))); i++) begin = begin.AddHours(-1);
+        return begin;
+    }
+
     IEnumerable<int> CurrentBlock()
     {
         for (var t = HourStart(); t < BlockEnd(); t = t.AddHours(1)) yield return Slot(t);
@@ -290,12 +390,13 @@ public sealed class Engine
         if (Locked) return;
         s.UnlockSeconds = null;
         s.BreakSeconds = 0;
-        s.BreakUsed = false;
+        s.BreakUsed = s.VpnOff = s.Resting = false;
+        s.Round = 0;
     }
 
     DayStats Today()
     {
-        var key = Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var key = DayKey;
         if (!s.Days.TryGetValue(key, out var day)) s.Days[key] = day = new();
         while (s.Days.Count > 90) s.Days.Remove(s.Days.Keys.First());
         return day;
@@ -310,12 +411,18 @@ public sealed class Engine
 
     StateView Snapshot()
     {
-        var left = s.SessionSeconds;
-        if (Scheduled) left = Math.Max(left, (BlockEnd() - Now).TotalSeconds);
-        return new StateView([.. s.Targets], [.. s.Week], s.Options, Locked, s.BreakSeconds > 0, Locked && !s.BreakUsed,
+        // While the schedule holds the lockers, a rest is not shown: nothing opens.
+        var (left, length) = Scheduled && s.Resting ? (0, 0) : (s.SessionSeconds, s.SessionLength);
+        if (Scheduled && (BlockEnd() - Now).TotalSeconds is var hours && hours > left) (left, length) = (hours, (BlockEnd() - BlockBegin()).TotalSeconds);
+        var rounds = s.Round > 0 && s.SessionSeconds > 0;
+        var ahead = !rounds ? 0 : (s.Rounds - s.Round) * (s.RoundFocus + s.RoundRest) * 60 - (s.Resting ? s.RoundRest * 60 : 0);
+        var total = Math.Max(left, s.SessionSeconds + ahead);
+        return new StateView([.. s.Targets], [.. s.Week], s.Options, Locked, s.BreakSeconds > 0, Locked && !s.BreakUsed && s.Round == 0 && s.Options.BreakMinutes > 0,
             (int)Math.Ceiling(left), (int)Math.Ceiling(s.BreakSeconds),
             s.UnlockSeconds is { } u ? (int)Math.Ceiling(Math.Max(0, u)) : null, s.UnlockSeconds <= 0,
             NextStart(), s.PasswordHash is not null,
-            [.. s.Days.Select(d => new DayView(d.Key, (int)(d.Value.FocusSeconds / 60), d.Value.Attempts))], Problem);
+            [.. s.Days.Select(d => new DayView(d.Key, (int)(d.Value.FocusSeconds / 60), d.Value.Attempts))], Problem,
+            rounds ? s.Round : 0, rounds ? s.Rounds : 0, Resting, s.RoundFocus, s.RoundRest, (int)Math.Ceiling(length), (int)Math.Ceiling(total), s.VpnOff,
+            s.Targets.Where(t => t.Limit > 0).DistinctBy(t => t.Name.ToLowerInvariant()).ToDictionary(t => t.Name, t => (int)UsedSeconds(t.Name)));
     }
 }

@@ -6,7 +6,7 @@ using Locker.Core;
 namespace Locker.App;
 
 /// <summary>Per-person window settings. Nothing here affects blocking.</summary>
-sealed record Settings(string? Language = null, bool Imported = false, bool TrayExplained = false)
+sealed record Settings(string? Language = null, bool Imported = false, bool TrayExplained = false, bool Motion = true, bool Rounds = true)
 {
     static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebsiteAndAppBlocker", "window.json");
     public string LanguageOrDefault => Language ?? (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar" ? "ar" : "en");

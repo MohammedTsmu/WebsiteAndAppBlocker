@@ -4,24 +4,22 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace Locker.App.Views;
 
-/// <summary>A locker door that covers its content when shut. Follows the "animation effects" setting of Windows.</summary>
+/// <summary>A locker door that covers its content when shut.</summary>
 sealed class Door : Decorator
 {
     const double Ajar = 0.16;
     public static readonly DependencyProperty ShutProperty = DependencyProperty.Register(nameof(Shut), typeof(bool), typeof(Door), new(false, (d, _) => ((Door)d).Move()));
     static readonly DependencyProperty ShareProperty = DependencyProperty.Register("Share", typeof(double), typeof(Door), new FrameworkPropertyMetadata(Ajar, FrameworkPropertyMetadataOptions.AffectsMeasure));
+    public static readonly DependencyProperty OrderProperty = DependencyProperty.Register(nameof(Order), typeof(int), typeof(Door), new(0));
     public bool Shut { get => (bool)GetValue(ShutProperty); set => SetValue(ShutProperty, value); }
+    /// <summary>Doors move one after the other.</summary>
+    public int Order { get => (int)GetValue(OrderProperty); set => SetValue(OrderProperty, value); }
+    public static int Delay(int order) => Math.Min(order, 12) * 45;
 
-    void Move()
-    {
-        var to = Shut ? 1 : Ajar;
-        if (IsVisible && SystemParameters.ClientAreaAnimation) BeginAnimation(ShareProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(240)) { EasingFunction = new QuadraticEase() });
-        else { BeginAnimation(ShareProperty, null); SetValue(ShareProperty, (double)to); }
-    }
+    void Move() => Motion.Go(this, ShareProperty, Shut ? 1 : Ajar, 280, Delay(Order));
 
     protected override Size MeasureOverride(Size room)
     {
@@ -37,12 +35,20 @@ sealed class Door : Decorator
     }
 }
 
-/// <summary>The bar in the history. Its length is a share of the free width.</summary>
+/// <summary>A bar whose length is a share of the free width.</summary>
 sealed class Bar : FrameworkElement
 {
-    public static readonly DependencyProperty ShareProperty = DependencyProperty.Register(nameof(Share), typeof(double), typeof(Bar), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty ShareProperty = DependencyProperty.Register(nameof(Share), typeof(double), typeof(Bar), new(0.0, (d, e) => Motion.Go((Bar)d, ShownProperty!, (double)e.NewValue, 300)));
+    static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(Bar), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
     public double Share { get => (double)GetValue(ShareProperty); set => SetValue(ShareProperty, value); }
-    protected override void OnRender(DrawingContext d) => d.DrawRectangle((Brush)FindResource("Door"), null, new(0, 0, ActualWidth * Share, ActualHeight));
+    public Brush? Fill { get; set; }
+    public Brush? Track { get; set; }
+
+    protected override void OnRender(DrawingContext d)
+    {
+        if (Track is not null) d.DrawRoundedRectangle(Track, null, new(0, 0, ActualWidth, ActualHeight), 2, 2);
+        d.DrawRectangle(Fill ?? (Brush)FindResource("Door"), null, new(0, 0, ActualWidth * Math.Clamp((double)GetValue(ShownProperty), 0, 1), ActualHeight));
+    }
 }
 
 /// <summary>Seven days by 24 hours. Click, drag, or use Tab, arrows and Space.</summary>

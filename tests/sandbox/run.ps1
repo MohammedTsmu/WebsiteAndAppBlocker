@@ -2,6 +2,8 @@
 # The host shares the installer read-only and receives a log. Nothing is installed on the host.
 # Uses a sandbox that is already open and leaves it open. Otherwise starts one without network and closes it.
 # -Test upgrade -Extra <folder with the version 1 msi> tests the move from version 1.
+# -Test update -Extra <folder with the previous version 2 setup> tests an update in the middle of a lock.
+# -Test features tests rounds, daily limits, and blocking inside the browser.
 param([string]$Test = 'inside', [string]$Extra)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
@@ -12,7 +14,10 @@ $inside = "C:\test$(Get-Date -Format HHmmss)"
 $run = "$PSScriptRoot\runs\$(Get-Date -Format HHmmss)"; $build = "$run\build"; $results = "$run\results"
 New-Item $build, $results -ItemType Directory | Out-Null
 Copy-Item "$root\out\*-setup.exe", "$PSScriptRoot\common.ps1", "$PSScriptRoot\$Test.ps1" $build
-if ($Extra) { Copy-Item "$Extra\*.msi" "$build\v1.msi" }
+if ($Extra) {
+    Get-ChildItem "$Extra\*.msi" | ForEach-Object { Copy-Item $_.FullName "$build\v1.msi" }
+    Get-ChildItem "$Extra\*.exe" | ForEach-Object { Copy-Item $_.FullName "$build\previous.exe" }
+}
 
 $id = (wsb list --raw | Out-String | ConvertFrom-Json).WindowsSandboxEnvironments | Select-Object -First 1 -ExpandProperty Id
 $mine = -not $id

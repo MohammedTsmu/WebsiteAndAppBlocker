@@ -7,8 +7,8 @@ using Microsoft.Extensions.Hosting.WindowsServices;
 // Used by the uninstaller and the repair button in the window.
 if (args is ["--cleanup"])
 {
-    try { new HostsFile(Product.HostsPath).Clear(); Native.DnsFlushResolverCache(); return 0; }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 1; }
+    try { BrowserPolicy.Apply([]); new HostsFile(Product.HostsPath).Clear(); Native.DnsFlushResolverCache(); return 0; }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return 1; }
 }
 
 // Started by hand it does nothing: only Windows may run the blocker.
