@@ -1,8 +1,18 @@
 # Runs INSIDE Windows Sandbox only. Installs, blocks, unlocks, and uninstalls the real program there.
 if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'This script changes the system. It runs only inside Windows Sandbox.' }
-$out = 'C:\results'
+$out = "$PSScriptRoot-results"
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 $script:failed = 0
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win {
+  public struct Box { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Box box);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+}
+'@
+[void][Win]::SetProcessDPIAware() # real pixels in pictures and measurements
 function Say($text) { "$(Get-Date -Format HH:mm:ss) $text" | Add-Content "$out\log.txt" -Encoding utf8 }
 function Check($name, [scriptblock]$test, $seconds = 0) {
     $end = (Get-Date).AddSeconds($seconds)
@@ -25,13 +35,14 @@ function Shot($name) {
     [Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
     $image.Save("$out\$name.png")
 }
+function Address($name) { try { [Net.Dns]::GetHostAddresses($name).IPAddressToString | Where-Object { $_ -notin '0.0.0.0', '::' } | Select-Object -First 1 } catch {} }
 function Text { [IO.File]::ReadAllText($hosts) }
 
 try {
     # A person's own line and a line version 1 left behind.
     [IO.File]::AppendAllText($hosts, "`r`n10.1.2.3 my-own-server`r`n127.0.0.1 old-v1-site.com # Blocked by WebsiteAndAppBlocker`r`n")
-    $setup = (Get-ChildItem C:\build\*-setup.exe | Select-Object -First 1).FullName
-    $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\results\setup.log' -PassThru -Wait
+    $setup = (Get-ChildItem $PSScriptRoot\*-setup.exe | Select-Object -First 1).FullName
+    $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$out\setup.log" -PassThru -Wait
     Check "installer finishes (exit $($p.ExitCode))" { $p.ExitCode -eq 0 }
     $app = "$env:ProgramFiles\Website and App Blocker"
     Check 'service runs' { (Get-Service WebsiteAndAppBlocker).Status -eq 'Running' } 15
@@ -41,6 +52,10 @@ try {
 
     Start-Process "$app\Locker.App.exe"
     Check 'window opens' { (Get-Process Locker.App).MainWindowHandle -ne 0 } 25
+    Start-Sleep 2
+    $box = New-Object Win+Box; [void][Win]::GetWindowRect((Get-Process Locker.App).MainWindowHandle, [ref]$box)
+    $wide = [Win]::GetSystemMetrics(0); $high = [Win]::GetSystemMetrics(1)
+    Check "window fits the screen ($($box.Left),$($box.Top) to $($box.Right),$($box.Bottom) on ${wide}x$high)" { $box.Left -ge -1 -and $box.Top -ge -1 -and $box.Right -le $wide + 1 -and $box.Bottom -le $high + 1 }
 
     # A stand-in for a game: a harmless copy of ping under another name.
     Copy-Item "$env:SystemRoot\System32\PING.EXE" C:\testgame.exe
@@ -50,9 +65,23 @@ try {
     $game = Start-Process C:\testgame.exe '-t 127.0.0.1' -PassThru -WindowStyle Hidden
     Check 'nothing is blocked before the lock' { (Text) -notmatch 'example\.com' }
 
+    # The schedule locks by itself. With waiting turned off, the sentence opens it at once.
+    Check 'online the site resolves before the lock (skipped offline)' { (Address example.com) -or -not (Address github.com) }
+    $slot = [int](Get-Date).DayOfWeek * 24 + (Get-Date).Hour
+    [void](Send @{command = 'options'; options = @{strict = $true; wait = $false; notify = $true}})
+    [void](Send @{command = 'week'; hours = @($slot)})
+    Check 'schedule locks by itself' { (Send @{command = 'state'}).state.locked -and (Text) -match '0\.0\.0\.0 example\.com' } 5
+    [void](Send @{command = 'unlock-ask'})
+    Check 'wrong sentence is refused' { (Send @{command = 'unlock-finish'; text = 'open'}).error -eq 'phrase' }
+    Check 'right sentence unlocks and frees the site' { [void](Send @{command = 'unlock-finish'; text = 'I choose to stop now'}); -not (Send @{command = 'state'}).state.locked -and (Text) -notmatch 'example\.com' } 5
+    [void](Send @{command = 'week'; hours = @()})
+    [void](Send @{command = 'options'; options = @{strict = $true; wait = $true; notify = $true}})
+
     Check 'lock starts' { (Send @{command = 'start'; minutes = 25}).state.locked }
     Check 'site is in the hosts file' { (Text) -match '0\.0\.0\.0 example\.com' -and (Text) -match '0\.0\.0\.0 www\.example\.com' } 5
-    Check 'Windows resolves the site to nowhere' { [Net.Dns]::GetHostAddresses('example.com').IPAddressToString -contains '0.0.0.0' } 5
+    # Windows answers "no address" or 0.0.0.0 for a blocked name. Either way nothing can connect to it.
+    Check 'Windows finds no address for the site' { -not (Address example.com) } 5
+    Check 'other names still resolve' { (Address my-own-server) -eq '10.1.2.3' }
     Check 'open app gets time to save' { -not $game.HasExited }
     Check 'strict mode refuses removal' { (Send @{command = 'remove'; text = 'example.com'}).error -eq 'strict' }
     Check 'hosts file repairs itself after tampering' { if (-not $script:cut) { $script:cut = $true; [IO.File]::WriteAllText($hosts, "10.1.2.3 my-own-server`r`n") }; (Text) -match '0\.0\.0\.0 example\.com' } 12
@@ -69,6 +98,7 @@ try {
 
     # A person without administrator rights must not get around the lock.
     $word = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'aA1!') -AsPlainText -Force
+    Remove-LocalUser plain -ErrorAction SilentlyContinue
     New-LocalUser plain -Password $word | Out-Null; Add-LocalGroupMember Users plain
     $script = 'sc.exe stop WebsiteAndAppBlocker; try { [IO.File]::AppendAllText("$env:SystemRoot\System32\drivers\etc\hosts","x"); exit 7 } catch {}; try { Get-ChildItem C:\ProgramData\WebsiteAndAppBlocker -ErrorAction Stop; exit 8 } catch {}; exit 3'
     $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
@@ -89,4 +119,3 @@ try {
 catch { $script:failed++; Say "STOPPED $_ $($_.ScriptStackTrace)" }
 Get-WinEvent -FilterHashtable @{LogName = 'Application'; Level = 1, 2, 3} -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object Message -Match 'Locker|Blocker' | ForEach-Object { Say "EVENT $($_.Message)" }
 "$script:failed failed" | Set-Content "$out\done.txt"
-Stop-Computer -Force

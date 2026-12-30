@@ -1,5 +1,5 @@
 <Window x:Class="Locker.App.MainWindow" x:ClassModifier="internal" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Locker.App.Views"
-        Title="Website and App Blocker" Width="1196" Height="800" MinWidth="1020" MinHeight="700" WindowStartupLocation="CenterScreen" Icon="/Locker.App;component/Assets/app.ico"
+        Title="Website and App Blocker" Width="1196" Height="800" MinWidth="640" MinHeight="460" WindowStartupLocation="CenterScreen" Icon="/Locker.App;component/Assets/app.ico"
         Background="{StaticResource Floor}" Foreground="{StaticResource Ink}" FontFamily="{StaticResource Body}" FontSize="15" UseLayoutRounding="True">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Vis" />

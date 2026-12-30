@@ -34,6 +34,7 @@ var thread = new Thread(() =>
         var clock = new Skip();
         Shoot(language, "ready", clock, "start", "unlock-ask", "+");
         Shoot(language, "empty", new(), "EMPTY");
+        Shoot(language, "small", new(), "SMALL");
     }
 });
 thread.SetApartmentState(ApartmentState.STA);
@@ -49,23 +50,25 @@ void Shoot(string language, string name, Skip clock, params string[] steps)
     model.Refresh().Wait();
     foreach (var s in steps)
         if (s == "+") { clock.By += TimeSpan.FromMinutes(11); model.Refresh().Wait(); }
-        else if (s != "EMPTY") model.Run(new(s, Minutes: 50)).Wait();
-    model.Screen = name switch { "running" or "empty" => "now", "waiting" or "ready" => "unlock", _ => name };
+        else if (s is not ("EMPTY" or "SMALL")) model.Run(new(s, Minutes: 50)).Wait();
+    model.Screen = name switch { "running" or "empty" or "small" => "now", "waiting" or "ready" => "unlock", _ => name };
 
     var root = (FrameworkElement)window.Content;
     window.Content = null;
-    var host = new Border { Background = window.Background, Child = root, Width = 1180, Height = 760, DataContext = model, FlowDirection = window.FlowDirection };
+    var (width, height) = steps.Contains("SMALL") ? (780, 480) : (1180, 760);
+    window.Fit(width, height);
+    var host = new Border { Background = window.Background, Child = root, Width = width, Height = height, DataContext = model, FlowDirection = window.FlowDirection };
     NameScope.SetNameScope(host, NameScope.GetNameScope(window));
     System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
     System.Windows.Documents.TextElement.SetFontSize(host, 15);
     System.Windows.Documents.TextElement.SetForeground(host, window.Foreground);
     for (var i = 0; i < 3; i++)
     {
-        host.Measure(new(1180, 760)); host.Arrange(new(0, 0, 1180, 760)); host.UpdateLayout();
+        host.Measure(new(width, height)); host.Arrange(new(0, 0, width, height)); host.UpdateLayout();
         host.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
     Clipped(root, $"{language}-{name}");
-    var picture = new RenderTargetBitmap(1180, 760, 96, 96, PixelFormats.Pbgra32);
+    var picture = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
     picture.Render(host);
     var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(picture) } };
     using var file = File.Create(Path.Combine(folder, $"{language}-{name}.png"));

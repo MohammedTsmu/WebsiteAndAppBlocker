@@ -5,7 +5,7 @@ $out = Join-Path $root 'out'
 $version = ([xml](Get-Content "$root\Directory.Build.props")).SelectSingleNode('//Version').InnerText
 function Invoke-Step { & $args[0] $args[1..($args.Count - 1)]; if ($LASTEXITCODE) { throw "$($args[0]) failed" } }
 
-if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+"$out\app", "$out\*.exe" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
 Invoke-Step dotnet test "$root\tests\Locker.Core.Tests" -c Release -v q
 # The window goes last: its runtime files are the fuller set.
 foreach ($p in 'Service', 'App') {

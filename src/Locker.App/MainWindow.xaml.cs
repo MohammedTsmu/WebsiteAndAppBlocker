@@ -28,6 +28,10 @@ partial class MainWindow : Window
         Wall.SizeChanged += (_, _) => SizeDoors();
         SizeDoors();
         ApplyLanguage();
+        // Fits small or enlarged screens: never larger than the desktop, and drawn smaller when room is short.
+        var room = SystemParameters.WorkArea;
+        (Width, Height) = (Math.Min(Width, room.Width), Math.Min(Height, room.Height));
+        SizeChanged += (_, _) => Fit(ActualWidth - 16, ActualHeight - 40);
     }
 
     void Follow()
@@ -40,6 +44,12 @@ partial class MainWindow : Window
         var to = turned ? 90 : 0;
         if (IsVisible && SystemParameters.ClientAreaAnimation) KeyTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(240)));
         else { KeyTurn.BeginAnimation(RotateTransform.AngleProperty, null); KeyTurn.Angle = to; }
+    }
+
+    internal void Fit(double width, double height)
+    {
+        var scale = Math.Min(1, Math.Min(width / 1000, height / 660));
+        Root.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
     }
 
     // Up to eight lockers fill the wall in two rows. More than that scroll.

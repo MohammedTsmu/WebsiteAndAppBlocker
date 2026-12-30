@@ -363,3 +363,4 @@ MigrationBackup/
 FodyWeavers.xsd
 # Installer output
 out/
+tests/sandbox/runs/
