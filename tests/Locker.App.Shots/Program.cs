@@ -1,0 +1,97 @@
+// Draws every screen to PNG without opening a window, using the in-memory demo rules. Touches nothing on the computer.
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Locker.App;
+using Locker.Core;
+
+var folder = args.Length > 0 ? args[0] : "shots";
+Directory.CreateDirectory(folder);
+var failed = 0;
+var thread = new Thread(() =>
+{
+    PresentationTraceSources.Refresh();
+    PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
+    PresentationTraceSources.DataBindingSource.Listeners.Add(new Complain(() => failed++));
+    // A plain Application, never App: starting App would run the real program.
+    var app = new Application();
+    foreach (var part in new[] { "Text/en", "Theme" })
+        app.Resources.MergedDictionaries.Add(new() { Source = new Uri($"/Locker.App;component/{part}.xaml", UriKind.Relative) });
+    foreach (var language in new[] { "ar", "en" })
+    {
+        Texts.Use(language);
+        Shoot(language, "now", new());
+        Shoot(language, "running", new(), "start");
+        Shoot(language, "list", new());
+        Shoot(language, "week", new());
+        Shoot(language, "log", new());
+        Shoot(language, "guard", new());
+        Shoot(language, "unlock", new(), "start");
+        Shoot(language, "waiting", new(), "start", "unlock-ask");
+        var clock = new Skip();
+        Shoot(language, "ready", clock, "start", "unlock-ask", "+");
+        Shoot(language, "empty", new(), "EMPTY");
+    }
+});
+thread.SetApartmentState(ApartmentState.STA);
+thread.Start();
+thread.Join();
+Console.WriteLine(failed == 0 ? "ok" : $"{failed} binding problems");
+return failed == 0 ? 0 : 1;
+
+void Shoot(string language, string name, Skip clock, params string[] steps)
+{
+    var model = new AppModel(new DemoBackend(clock, steps.Contains("EMPTY")));
+    var window = new MainWindow(model);
+    model.Refresh().Wait();
+    foreach (var s in steps)
+        if (s == "+") { clock.By += TimeSpan.FromMinutes(11); model.Refresh().Wait(); }
+        else if (s != "EMPTY") model.Run(new(s, Minutes: 50)).Wait();
+    model.Screen = name switch { "running" or "empty" => "now", "waiting" or "ready" => "unlock", _ => name };
+
+    var root = (FrameworkElement)window.Content;
+    window.Content = null;
+    var host = new Border { Background = window.Background, Child = root, Width = 1180, Height = 760, DataContext = model, FlowDirection = window.FlowDirection };
+    NameScope.SetNameScope(host, NameScope.GetNameScope(window));
+    System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
+    System.Windows.Documents.TextElement.SetFontSize(host, 15);
+    System.Windows.Documents.TextElement.SetForeground(host, window.Foreground);
+    for (var i = 0; i < 3; i++)
+    {
+        host.Measure(new(1180, 760)); host.Arrange(new(0, 0, 1180, 760)); host.UpdateLayout();
+        host.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+    Clipped(root, $"{language}-{name}");
+    var picture = new RenderTargetBitmap(1180, 760, 96, 96, PixelFormats.Pbgra32);
+    picture.Render(host);
+    var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(picture) } };
+    using var file = File.Create(Path.Combine(folder, $"{language}-{name}.png"));
+    png.Save(file);
+}
+
+// Reports text that did not get the room it asked for.
+void Clipped(DependencyObject o, string where)
+{
+    if (o is UIElement { Visibility: not Visibility.Visible }) return;
+    if (o is TextBlock t && t.Text.Length > 0 && t.TextTrimming == TextTrimming.None && System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(t) is not null)
+        Console.WriteLine($"clipped in {where}: {t.Text}");
+    for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Clipped(VisualTreeHelper.GetChild(o, i), where);
+}
+
+sealed class Skip : TimeProvider
+{
+    public TimeSpan By;
+    // Today at 13:20, outside the demo schedule.
+    public override DateTimeOffset GetUtcNow() => new DateTimeOffset(DateTime.Today.AddHours(13).AddMinutes(20)).ToUniversalTime() + By;
+    public override long GetTimestamp() => By.Ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+}
+
+sealed class Complain(Action count) : TraceListener
+{
+    public override void Write(string? message) { }
+    public override void WriteLine(string? message) { Console.WriteLine("binding: " + message); count(); }
+}

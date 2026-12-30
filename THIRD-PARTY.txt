@@ -1,0 +1,9 @@
+Website and App Blocker includes the following third-party work.
+
+Cairo font (src/Locker.App/Assets/Cairo_*.ttf)
+  Copyright 2009 The Cairo Project Authors (https://github.com/Gue3bara/Cairo)
+  SIL Open Font License, Version 1.1: https://openfontlicense.org
+
+.NET runtime and libraries
+  Copyright (c) .NET Foundation and Contributors
+  MIT License: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT

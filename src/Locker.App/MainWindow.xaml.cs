@@ -1,0 +1,143 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Locker.Core;
+
+namespace Locker.App;
+
+partial class MainWindow : Window
+{
+    readonly AppModel model;
+    bool turned;
+
+    public MainWindow(AppModel model)
+    {
+        this.model = model;
+        InitializeComponent();
+        DataContext = model;
+        model.AskPassword = why => Task.FromResult(PasswordDialog.Ask(this, model, why));
+        model.PropertyChanged += (_, _) => Follow();
+        Week.Edited += async hours => { await model.Run(new("week", Hours: hours)); Week.Show(model.State.Week, force: true); };
+        Wall.SizeChanged += (_, _) => SizeDoors();
+        SizeDoors();
+        ApplyLanguage();
+    }
+
+    void Follow()
+    {
+        Week.Show(model.State.Week);
+        SizeDoors();
+        ClockText.FontSize = model.Clock.Length > 7 ? 46 : model.Clock.Length > 5 ? 52 : 60;
+        if (turned == model.Blocking) return;
+        turned = model.Blocking;
+        var to = turned ? 90 : 0;
+        if (IsVisible && SystemParameters.ClientAreaAnimation) KeyTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(240)));
+        else { KeyTurn.BeginAnimation(RotateTransform.AngleProperty, null); KeyTurn.Angle = to; }
+    }
+
+    // Up to eight lockers fill the wall in two rows. More than that scroll.
+    void SizeDoors() => Wall.Tag = model.Rows.Count <= 8 ? Math.Max(200, Wall.ActualHeight / 2 - 6) : 220.0;
+
+    void ApplyLanguage()
+    {
+        FlowDirection = Texts.Arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        Language = System.Windows.Markup.XmlLanguage.GetLanguage(Texts.Arabic ? "ar-IQ" : "en-US");
+        LangAr.IsChecked = Texts.Arabic;
+        LangEn.IsChecked = !Texts.Arabic;
+        Week.Build();
+        foreach (var r in model.Rows) r.ChangedAll();
+        model.ChangedAll();
+    }
+
+    void SwitchLanguage(string language)
+    {
+        Texts.Use(language);
+        if (!model.IsDemo) Settings.Save(s => s with { Language = language });
+        ApplyLanguage();
+        LanguageChanged?.Invoke();
+    }
+    public event Action? LanguageChanged;
+
+    void UseArabic(object s, RoutedEventArgs e) => SwitchLanguage("ar");
+    void UseEnglish(object s, RoutedEventArgs e) => SwitchLanguage("en");
+
+    async void AddTyped(object s, RoutedEventArgs e) { if (await model.Add(AddBox.Text)) AddBox.Clear(); AddBox.Focus(); }
+    void AddKey(object s, KeyEventArgs e) { if (e.Key == Key.Enter) AddTyped(s, e); }
+
+    void PickApp(object s, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = PickButton, FontFamily = FontFamily, FontSize = 14, FlowDirection = FlowDirection };
+        foreach (var (name, title) in OpenApps.List())
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = $"{name}  ·  {(title.Length > 40 ? title[..40] + "…" : title)}" } };
+            item.Click += async (_, _) => await model.Add(name + ".exe");
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = Texts.Get("no_apps"), IsEnabled = false });
+        menu.IsOpen = true;
+    }
+
+    async void Evenings(object s, RoutedEventArgs e)
+    {
+        var hours = model.State.Week.Concat(from d in Enumerable.Range(0, 5) from h in Enumerable.Range(16, 6) select d * 24 + h);
+        await model.Run(new("week", Hours: [.. hours.Distinct()]));
+    }
+    async void ClearWeek(object s, RoutedEventArgs e) => await model.Run(new("week", Hours: []));
+
+    async void FinishUnlock(object s, RoutedEventArgs e) { if ((await model.Run(new("unlock-finish", PhraseBox.Text))).Ok) PhraseBox.Clear(); }
+    void PhraseKey(object s, KeyEventArgs e) { if (e.Key == Key.Enter) FinishUnlock(s, e); }
+
+    async void ChangePassword(object s, RoutedEventArgs e)
+    {
+        if (PasswordDialog.AskNew(this) is not { } typed) return;
+        var r = await model.Run(new("password", typed));
+        if (r is { Ok: true, Text: { } code }) PasswordDialog.ShowCode(this, code);
+    }
+    async void DropPassword(object s, RoutedEventArgs e) => await model.Run(new("password-remove"));
+
+    async void Repair(object s, RoutedEventArgs e)
+    {
+        if (model.IsDemo) { model.Message = Texts.Get("fix_done"); return; }
+        if (await Elevated(Path.Combine(AppContext.BaseDirectory, "Locker.Service.exe"), "--cleanup")) model.Message = Texts.Get("fix_done");
+    }
+    async void StartService(object s, RoutedEventArgs e)
+    {
+        await Elevated(Path.Combine(Environment.SystemDirectory, "sc.exe"), $"start {Product.ServiceName}");
+        await model.Refresh();
+    }
+
+    static async Task<bool> Elevated(string file, string arguments)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+            if (p is null) return false;
+            await p.WaitForExitAsync();
+            return p.ExitCode == 0;
+        }
+        catch (Win32Exception) { return false; } // the person said no to Windows
+    }
+
+    void OpenProject(object s, RoutedEventArgs e) => Process.Start(new ProcessStartInfo("https://github.com/MohammedTsmu/WebsiteAndAppBlocker") { UseShellExecute = true });
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        // Title bar in the ink color. Windows 10 ignores this.
+        int ink = 0x2F2514, white = 0xFFFFFF;
+        var handle = new WindowInteropHelper(this).Handle;
+        _ = DwmSetWindowAttribute(handle, 35, ref ink, 4);
+        _ = DwmSetWindowAttribute(handle, 36, ref white, 4);
+    }
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+
+    /// <summary>Closing hides to the tray. The service does the blocking either way.</summary>
+    protected override void OnClosing(CancelEventArgs e) { e.Cancel = true; model.Forget(); Hide(); base.OnClosing(e); }
+}

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Locker.App/Locker.App.csproj" />
+  <Project Path="src/Locker.Core/Locker.Core.csproj" />
+  <Project Path="src/Locker.Service/Locker.Service.csproj" />
+  <Project Path="tests/Locker.App.Shots/Locker.App.Shots.csproj" />
+  <Project Path="tests/Locker.Core.Tests/Locker.Core.Tests.csproj" />
+</Solution>

@@ -1,0 +1,46 @@
+using System.Globalization;
+using System.Windows;
+
+namespace Locker.App;
+
+static class Texts
+{
+    public static string Language { get; private set; } = "en";
+    public static bool Arabic => Language == "ar";
+    // Gregorian dates and Western digits everywhere, whatever Windows is set to.
+    static CultureInfo Culture => CultureInfo.GetCultureInfo(Arabic ? "ar-IQ" : "en-US");
+
+    public static void Use(string language)
+    {
+        Language = language == "ar" ? "ar" : "en";
+        var all = Application.Current.Resources.MergedDictionaries;
+        all[0] = new ResourceDictionary { Source = new Uri($"/Locker.App;component/Text/{Language}.xaml", UriKind.Relative) };
+    }
+
+    public static string Get(string key, params object[] args)
+    {
+        var text = Application.Current.TryFindResource(key) as string ?? key;
+        return args.Length == 0 ? text : string.Format(CultureInfo.InvariantCulture, text, args);
+    }
+
+    public static string Error(string? code) => Application.Current.TryFindResource("err_" + code) as string ?? Get("err_unknown");
+
+    public static string Day(DayOfWeek day) => Culture.DateTimeFormat.GetDayName(day);
+
+    public static string When(DateTime t)
+    {
+        var day = t.Date == DateTime.Today ? (Arabic ? "اليوم" : "today") : t.Date == DateTime.Today.AddDays(1) ? (Arabic ? "غدًا" : "tomorrow") : Day(t.DayOfWeek);
+        return $"{day} {t.ToString("H:mm", CultureInfo.InvariantCulture)}";
+    }
+
+    public static string Clock(int seconds) => seconds >= 3600
+        ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" : $"{seconds / 60:00}:{seconds % 60:00}";
+
+    public static string Hours(int n) => Arabic
+        ? n switch { 1 => "ساعة واحدة", 2 => "ساعتان", >= 3 and <= 10 => $"{n} ساعات", _ => $"{n} ساعة" }
+        : n == 1 ? "1 hour" : $"{n} hours";
+
+    public static string LockCount(int n) => Arabic
+        ? n switch { 0 => "لا توجد خزائن مفعّلة", 1 => "أقفل خزانة واحدة", 2 => "أقفل خزانتين", <= 10 => $"أقفل {n} خزائن", _ => $"أقفل {n} خزانة" }
+        : n switch { 0 => "No lockers turned on", 1 => "Lock 1 locker", _ => $"Lock {n} lockers" };
+}
