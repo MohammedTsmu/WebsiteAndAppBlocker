@@ -27,11 +27,11 @@ sealed record Settings(string? Language = null, bool Imported = false, bool Tray
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>The lists version 1 kept for this person. Apps get ".exe" so names with dots are not read as sites.</summary>
+    /// <summary>The lists version 1 kept for this person. Apps get ".exe" so names with dots are not read as sites, and sites without a dot are skipped so they are not read as apps.</summary>
     public static string[] OldLists()
     {
         var folder = Path.GetDirectoryName(FilePath)!;
         string[] Read(string file) { try { var p = Path.Combine(folder, file); return File.Exists(p) ? [.. File.ReadAllLines(p).Where(l => l.Trim().Length > 0)] : []; } catch (IOException) { return []; } }
-        return [.. Read("blocked_websites.txt"), .. Read("blocked_apps.txt").Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a : a + ".exe")];
+        return [.. Read("blocked_websites.txt").Where(s => s.Contains('.')), .. Read("blocked_apps.txt").Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a : a + ".exe")];
     }
 }

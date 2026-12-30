@@ -53,7 +53,7 @@ partial class MainWindow : Window
     }
 
     // Up to eight lockers fill the wall in two rows. More than that scroll.
-    void SizeDoors() => Wall.Tag = model.Rows.Count <= 8 ? Math.Max(200, Wall.ActualHeight / 2 - 6) : 220.0;
+    void SizeDoors() => Wall.Tag = model.Rows.Count <= 8 ? Math.Max(200, Math.Floor(Wall.ActualHeight / 2) - 7) : 220.0;
 
     void ApplyLanguage()
     {
