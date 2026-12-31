@@ -1,15 +1,19 @@
 namespace Locker.Core;
 
 /// <summary>What Windows should look like now. Watched apps have a daily limit that is not used up.</summary>
-public sealed record Wanted(IReadOnlyList<string> Domains, IReadOnlyList<string> Apps, IReadOnlyList<string> Watched, IReadOnlyList<string> VpnApps, IReadOnlyList<string> BrowserSites);
+public sealed record Wanted(IReadOnlyList<string> Domains, IReadOnlyList<string> Apps, IReadOnlyList<string> Watched, IReadOnlyList<string> VpnApps, IReadOnlyList<string> BrowserSites, IReadOnlyList<PausedApp> Paused);
 
 /// <summary>
 /// All the rules in one place. When two of them meet, the stricter one wins:
 /// a scheduled hour outranks the rest between rounds, and a used-up daily limit outranks both.
+/// The pause before opening comes last: it only exists outside a lock.
 /// </summary>
 public sealed class Engine
 {
     public const int ReadySeconds = 10 * 60, MaxLimit = 24 * 60;
+    public const int PauseSeconds = 10, PassSeconds = 10 * 60, AskSeconds = 120;
+    public static readonly string[] Reasons = ["need", "bored", "tired", "worried"];
+    const int ReviewDays = 30, MaxPlan = 80;
     const int MovedSeconds = 120, FreshMinutes = 10;
     const int MaxFailures = 5, HoursInWeek = 168, MaxTargets = 500;
 
@@ -26,7 +30,10 @@ public sealed class Engine
     DateTime lastWall;
     TimeZoneInfo zone = TimeZoneInfo.Utc, zoneSeen = TimeZoneInfo.Utc;
     bool saveFailed, hostsFailed, postponed;
-    (long At, List<Target> Targets, Options Options)? before;
+    (long At, List<Target> Targets, Options Options, int[] Week)? before;
+    long? windowAt;
+    (AskedApp App, long At)? ask;
+    readonly HashSet<string> expired = [];
 
     public string? Problem { get; set; }
 
@@ -48,6 +55,7 @@ public sealed class Engine
         var away = s.SavedUtc == default ? 0 : Math.Max(0, Away());
         Pass(away);
         if (s.UnlockSeconds is { } u) s.UnlockSeconds = u - away;
+        PassPasses(away);
         Settle();
     }
 
@@ -128,13 +136,18 @@ public sealed class Engine
                 [.. apps[false].Where(t => t.Limit > 0).Select(t => t.Name)],
                 Blocking && (s.Options.CloseVpn || s.VpnOff) ? Catalog.VpnApps : [],
                 // An open browser notices a change only when it is opened again, so this stays the same for the whole lock.
-                Locked && (s.Options.Browser || hostsFailed) ? Catalog.Shortest(sites) : []);
+                Locked && (s.Options.Browser || hostsFailed) ? Catalog.Shortest(sites) : [],
+                // Without the window nobody could ask, and the app would never open.
+                Locked || !WindowOpen ? [] : [.. apps[false].Where(t => t.Pause && !s.Passes.ContainsKey(t.Name.ToLowerInvariant())).Select(t => new PausedApp(t.Name, expired.Contains(t.Name.ToLowerInvariant()))).DistinctBy(p => p.Name.ToLowerInvariant())]);
         }
     }
 
+    bool WindowOpen => windowAt is { } at && time.GetElapsedTime(at).TotalSeconds <= 5;
+
     /// <param name="attempts">New attempts to open a blocked app.</param>
     /// <param name="running">Watched apps that are open.</param>
-    public void Tick(int attempts = 0, IReadOnlyCollection<(string Name, int Id)>? running = null)
+    /// <param name="asked">Paused apps that were just opened, or whose ten minutes are over.</param>
+    public void Tick(int attempts = 0, IReadOnlyCollection<(string Name, int Id)>? running = null, IReadOnlyCollection<AskedApp>? asked = null)
     {
         lock (gate)
         {
@@ -148,8 +161,10 @@ public sealed class Engine
             {
                 var day = Today();
                 if (Blocking) day.FocusSeconds += Math.Min(passed, 5); // sleep is not focus
-                day.Attempts += attempts;
+                CountTries(day, attempts);
             }
+            foreach (var a in asked ?? []) Asked(a);
+            PassPasses(passed);
             if (running is { Count: > 0 }) Count(running, Math.Min(passed, 5));
             Pass(passed);
             if (s.UnlockSeconds is { } u) s.UnlockSeconds = u - passed;
@@ -157,6 +172,33 @@ public sealed class Engine
 
             if (before != (Locked, Blocking, s.UnlockSeconds is null) || time.GetElapsedTime(lastSave, now).TotalSeconds >= 15) Save();
         }
+    }
+
+    void CountTries(DayStats day, int tries)
+    {
+        if (tries == 0) return;
+        day.Attempts += tries;
+        (day.Hours ??= new int[24])[Now.Hour] += tries;
+    }
+
+    void Asked(AskedApp app)
+    {
+        // Opening it again while the question is up does not start the count again.
+        var same = Asking is { } a && a.App.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase);
+        ask = (app, same ? ask!.Value.At : time.GetTimestamp());
+        if (same || app.Open) return;
+        var day = Today();
+        day.Asked++;
+        CountTries(day, 1);
+    }
+
+    /// <summary>The question on the screen. It goes away by itself, and a lock takes its place.</summary>
+    (AskedApp App, long At)? Asking => !Locked && ask is { } a && time.GetElapsedTime(a.At).TotalSeconds < AskSeconds ? a : null;
+
+    void PassPasses(double seconds)
+    {
+        foreach (var name in s.Passes.Keys.ToList())
+            if ((s.Passes[name] -= seconds) <= 0) { s.Passes.Remove(name); expired.Add(name); }
     }
 
     // The window says which program is in front. Without it every open minute counts, so closing the window gains nothing.
@@ -204,6 +246,7 @@ public sealed class Engine
         {
             Watch();
             postponed = false;
+            if (who is null or { Window: true }) windowAt = time.GetTimestamp();
             // Only our own window is believed about the program in front. Others could hide a game from its limit.
             if (r.Front is { } id && who is null or { Window: true }) front = (id, time.GetTimestamp());
             string? text = null;
@@ -214,6 +257,11 @@ public sealed class Engine
                 "enable" => Enable(r),
                 "remove" => Remove(r),
                 "limit" => SetLimit(r),
+                "pause" => SetPause(r),
+                "pause-open" => OpenPaused(r),
+                "pause-close" => ClosePaused(),
+                "plan" => SetPlan(r),
+                "suggest" => Suggest(r),
                 "week" => SetWeek(r),
                 "options" => SetOptions(r),
                 "start" => Start(r),
@@ -259,8 +307,61 @@ public sealed class Engine
     string? Enable(Request r)
     {
         if (FindByText(r) is not (>= 0 and var at)) return "missing";
-        if (r.Flag != true && Weaken(r) is { } no) return no;
-        s.Targets[at] = s.Targets[at] with { Enabled = r.Flag == true };
+        var t = s.Targets[at];
+        if (r.Flag != true)
+        {
+            if (Weaken(r) is { } no) return no;
+            if (Waits && t.Enabled && Was(t) is { Enabled: true }) return Postpone(new("enable", DayKey, t.Name));
+        }
+        Remember();
+        s.Targets[at] = t with { Enabled = r.Flag == true };
+        Forget(t.Name, "enable");
+        return null;
+    }
+
+    string? SetPause(Request r)
+    {
+        if (FindByText(r) is not (>= 0 and var at)) return "missing";
+        var t = s.Targets[at];
+        if (t.Kind != TargetKind.App) return "invalid";
+        if (r.Flag != true)
+        {
+            if (Weaken(r) is { } no) return no;
+            if (Waits && t.Pause && Was(t) is { Pause: true }) return Postpone(new("pause", DayKey, t.Name));
+        }
+        Remember();
+        s.Targets[at] = t with { Pause = r.Flag == true };
+        Forget(t.Name, "pause");
+        return null;
+    }
+
+    string? OpenPaused(Request r)
+    {
+        if (Asking is not { } a || !a.App.Name.Equals(r.Text, StringComparison.OrdinalIgnoreCase)) return "invalid";
+        if (time.GetElapsedTime(a.At).TotalSeconds < PauseSeconds) return "waiting";
+        if (r.Items is not [var reason] || !Reasons.Contains(reason)) return "reason";
+        var (day, name) = (Today(), a.App.Name.ToLowerInvariant());
+        (day.Reasons ??= [])[reason] = day.Reasons.GetValueOrDefault(reason) + 1;
+        s.Passes[name] = PassSeconds;
+        expired.Remove(name);
+        ask = null;
+        return null;
+    }
+
+    string? ClosePaused()
+    {
+        if (Asking is not { } a) return "invalid";
+        if (!a.App.Open) Today().Closed++;
+        ask = null;
+        return null;
+    }
+
+    string? SetPlan(Request r)
+    {
+        var parts = (r.Items ?? []).Select(i => new string([.. (i ?? "").Where(c => !char.IsControl(c)).Take(MaxPlan)]).Trim()).ToList();
+        if (parts is not [var when, var then]) return "invalid";
+        if ((when == "") != (then == "")) return "plan";
+        s.Plan = then == "" ? null : new(when, then);
         return null;
     }
 
@@ -269,11 +370,14 @@ public sealed class Engine
         if (FindByText(r) is not (>= 0 and var at)) return "missing";
         if (Weaken(r, s.Targets[at]) is { } no) return no;
         var t = s.Targets[at];
-        if (t.Limit > 0 && s.Options.Strict && Was(t) is { Limit: > 0 }) return Postpone(new("remove", DayKey, t.Name));
+        if (Waits && Works(t) && Was(t) is { } was && Works(was)) return Postpone(new("remove", DayKey, t.Name));
+        Remember();
         s.Targets.RemoveAt(at);
         Forget(t.Name);
         return null;
     }
+
+    static bool Works(Target t) => t.Enabled || t.Limit > 0 || t.Pause;
 
     string? SetLimit(Request r)
     {
@@ -282,42 +386,67 @@ public sealed class Engine
         if (t.Kind != TargetKind.App || r.Minutes is not (>= 0 and <= MaxLimit and var minutes)) return "invalid";
         var weaker = t.Limit > 0 && (minutes == 0 || minutes > t.Limit);
         if (weaker && Weaken(r, t) is { } no) return no;
-        if (weaker && s.Options.Strict && Was(t) is { Limit: > 0 and var was } && (minutes == 0 || minutes > was)) return Postpone(new("limit", DayKey, t.Name, minutes));
+        if (weaker && Waits && Was(t) is { Limit: > 0 and var was } && (minutes == 0 || minutes > was)) return Postpone(new("limit", DayKey, t.Name, minutes));
         Remember();
         s.Targets[at] = t with { Limit = minutes };
-        Forget(t.Name);
+        Forget(t.Name, "limit");
         return null;
     }
 
+    /// <summary>Hours are the whole schedule as it should become. Flag: do not lock in the middle of this hour, wait for the next one.</summary>
     string? SetWeek(Request r)
     {
         var next = new SortedSet<int>((r.Hours ?? []).Where(h => h is >= 0 and < HoursInWeek));
-        if (!next.IsSupersetOf(s.Week))
-        {
-            if (CheckPassword(r) is { } no) return no;
-            // Future days stay editable; only the block running now is held.
-            if (Scheduled && s.Options.Strict && !next.IsSupersetOf(CurrentBlock())) return "strict";
-        }
-        s.Week = next;
+        IEnumerable<int> wanted = s.Later.Find(c => c.Kind == "week")?.Hours ?? [.. s.Week];
+        if (!next.IsSupersetOf(wanted) && CheckPassword(r) is { } no) return no;
+        // The block running now is held in strict mode, whatever else is allowed.
+        int[] running = Scheduled && s.Options.Strict ? [.. CurrentBlock()] : [];
+        if (!Waits && !next.IsSupersetOf(running)) return "strict";
+        var now = new SortedSet<int>(next);
+        if (Waits) now.UnionWith(s.Week.Intersect(Fresh?.Week ?? [.. s.Week]).Union(running));
+        Remember();
+        PutWeek(now, r.Flag == true);
+        if (now.Count > next.Count) return Postpone(new("week", DayKey, Hours: [.. next]));
+        s.Later.RemoveAll(c => c.Kind == "week");
+        return null;
+    }
+
+    void PutWeek(SortedSet<int> week, bool gently)
+    {
+        var open = !Locked;
+        s.Week = week;
+        if (gently && open && Scheduled) s.SkipScheduleUntil = BlockEnd();
+    }
+
+    /// <summary>The answer to the weekly suggestion. Yes adds its two hours to every day.</summary>
+    string? Suggest(Request r)
+    {
+        if (Review().SuggestHour is not { } hour) return "invalid";
+        s.SuggestDay = DayKey;
+        if (r.Flag != true) return null;
+        int[] more = [.. Enumerable.Range(0, 7).SelectMany(d => new[] { d * 24 + hour, d * 24 + hour + 1 })];
+        Remember();
+        PutWeek([.. s.Week, .. more], gently: true);
+        if (s.Later.Find(c => c.Kind == "week") is { } c) Postpone(c with { Hours = [.. (c.Hours ?? []).Union(more).Order()] });
+        postponed = false;
         return null;
     }
 
     string? SetOptions(Request r)
     {
         if (r.Options?.Clean() is not { } o) return "invalid";
+        // The request holds all settings as they should become, with what already waits for tomorrow.
+        var wanted = s.Later.Find(c => c.Kind == "options")?.Options ?? s.Options;
         // Strict mode also protects a daily limit that is used up.
-        if (s.Options.Strict && !o.Strict && s.Targets.Any(Spent)) return "limit-spent";
-        if (s.Options.Loosens(o) && Weaken(r) is { } no) return no;
-        // Other settings may still change while strict mode waits to end.
-        if (s.Later.Exists(c => c.Kind == "options") && o.Strict) { s.Options = o; Postpone(new("options", s.Later.Find(c => c.Kind == "options")!.Day, Options: o with { Strict = false })); postponed = false; return null; }
-        // Without this, turning strict mode off would be the way around a limit that starts tomorrow.
-        if (s.Options.Strict && !o.Strict && s.Targets.Any(t => t.Limit > 0) && (Fresh?.Options ?? s.Options).Strict)
-        {
-            s.Options = o with { Strict = true };
-            return Postpone(new("options", DayKey, Options: o));
-        }
+        if (!Waits && s.Options.Strict && !o.Strict && s.Targets.Any(Spent)) return "limit-spent";
+        if (wanted.Loosens(o) && Weaken(r) is { } no) return no;
+        var now = Waits ? s.Options.Hold(Fresh?.Options ?? s.Options, o) : o;
+        // Turning strict mode off within the ten minutes must not free a limit that is used up either.
+        if (s.Options.Strict && !now.Strict && s.Targets.Any(Spent)) now = now with { Strict = true };
         Remember();
-        s.Options = o;
+        s.Options = now;
+        if (now != o) { var before = wanted == o; Postpone(new("options", DayKey, Options: o)); postponed = !before && wanted.Loosens(o); return null; }
+        s.Later.RemoveAll(c => c.Kind == "options");
         return null;
     }
 
@@ -367,6 +496,7 @@ public sealed class Engine
         if (CheckPassword(r) is { } no) return no;
         if (Scheduled) s.SkipScheduleUntil = BlockEnd();
         (s.SessionSeconds, s.Round, s.Resting) = (0, 0, false);
+        Today().Early++;
         Settle();
         return null;
     }
@@ -418,19 +548,24 @@ public sealed class Engine
 
     // ---- Weaker from tomorrow ----
 
-    /// <summary>What it was like before the latest changes, for ten minutes: a slip can be undone at once.</summary>
-    (long At, List<Target> Targets, Options Options)? Fresh => before is { } b && time.GetElapsedTime(b.At) < TimeSpan.FromMinutes(FreshMinutes) ? b : null;
+    /// <summary>Loosening waits for tomorrow. Not before there is something to protect, and not in the first ten minutes of setting up.</summary>
+    bool Waits => s.Options.Tomorrow && (Fresh?.Targets ?? s.Targets).Any(Works);
 
-    void Remember() { if (Fresh is null) before = (time.GetTimestamp(), [.. s.Targets], s.Options); }
+    /// <summary>What it was like before the latest changes, for ten minutes: a slip can be undone at once.</summary>
+    (long At, List<Target> Targets, Options Options, int[] Week)? Fresh => before is { } b && time.GetElapsedTime(b.At) < TimeSpan.FromMinutes(FreshMinutes) ? b : null;
+
+    void Remember() { if (Fresh is null) before = (time.GetTimestamp(), [.. s.Targets], s.Options, [.. s.Week]); }
 
     /// <summary>The rule a change is measured against. Null when it is too new to count.</summary>
     Target? Was(Target t) => Fresh is { } b ? b.Targets.Find(x => x.Kind == t.Kind && x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase)) : t;
 
-    void Forget(string? name) => s.Later.RemoveAll(c => c.Name is not null && c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    static bool Same(Change c, string? name) => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase);
+    void Forget(string name, string? kind = null) => s.Later.RemoveAll(c => Same(c, name) && (kind is null || c.Kind == kind));
 
     string? Postpone(Change c)
     {
-        s.Later.RemoveAll(x => string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase));
+        // The last word counts: removing replaces every smaller change, and a smaller change replaces removing.
+        s.Later.RemoveAll(x => Same(x, c.Name) && (x.Kind == c.Kind || (c.Name is not null && (c.Kind == "remove" || x.Kind == "remove"))));
         s.Later.Add(c);
         postponed = true;
         return null;
@@ -447,9 +582,12 @@ public sealed class Engine
             s.Later.Remove(c);
             var at = s.Targets.FindIndex(t => t.Name.Equals(c.Name, StringComparison.OrdinalIgnoreCase));
             if (c.Kind == "options" && c.Options is not null) s.Options = c.Options.Clean();
+            else if (c.Kind == "week") s.Week = [.. (c.Hours ?? []).Where(h => h is >= 0 and < HoursInWeek)];
             else if (at < 0) continue;
             else if (c.Kind == "remove") s.Targets.RemoveAt(at);
             else if (c.Kind == "limit") s.Targets[at] = s.Targets[at] with { Limit = c.Limit };
+            else if (c.Kind == "enable") s.Targets[at] = s.Targets[at] with { Enabled = false };
+            else if (c.Kind == "pause") s.Targets[at] = s.Targets[at] with { Pause = false };
         }
     }
 
@@ -525,6 +663,29 @@ public sealed class Engine
         s.Round = 0;
     }
 
+    // ---- The week in review ----
+
+    ReviewView Review()
+    {
+        // Days without any lock say nothing, so they count neither for nor against.
+        var locked = s.Days.Values.Where(d => d.FocusSeconds >= 60 || d.Early > 0).TakeLast(ReviewDays).Select(d => d.Early == 0);
+        var from = Now.Date.AddDays(-6).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var week = s.Days.Where(d => string.CompareOrdinal(d.Key, from) >= 0).Select(d => d.Value).ToList();
+        var hours = new int[24];
+        foreach (var d in week) for (var h = 0; h < Math.Min(24, d.Hours?.Length ?? 0); h++) hours[h] += d.Hours![h];
+        var reason = week.SelectMany(d => d.Reasons ?? []).GroupBy(r => r.Key, r => r.Value).OrderByDescending(g => g.Sum()).FirstOrDefault()?.Key;
+        return new([.. locked], hours, week.Sum(d => d.Asked), week.Sum(d => d.Closed), reason, SuggestHour(hours));
+    }
+
+    /// <summary>The two hours with the most attempts, when they stand out and are not scheduled already. At most one question a week.</summary>
+    int? SuggestHour(int[] hours)
+    {
+        if (DateTime.TryParse(s.SuggestDay, System.Globalization.CultureInfo.InvariantCulture, out var last) && Now.Date < last.AddDays(7)) return null;
+        var top = Enumerable.Range(0, 23).MaxBy(h => hours[h] + hours[h + 1]);
+        var tries = hours[top] + hours[top + 1];
+        return tries >= 5 && tries * 3 >= hours.Sum() && Enumerable.Range(0, 7).Any(d => !s.Week.Contains(d * 24 + top) || !s.Week.Contains(d * 24 + top + 1)) ? top : null;
+    }
+
     DayStats Today()
     {
         var key = DayKey;
@@ -556,6 +717,8 @@ public sealed class Engine
             NextStart(), s.PasswordHash is not null,
             [.. s.Days.Select(d => new DayView(d.Key, (int)(d.Value.FocusSeconds / 60), d.Value.Attempts))], Problem ?? (saveFailed ? "save" : null),
             rounds ? s.Round : 0, rounds ? s.Rounds : 0, Resting, s.RoundFocus, s.RoundRest, (int)Math.Ceiling(length), (int)Math.Ceiling(total), s.VpnOff,
-            s.Targets.Where(t => t.Limit > 0).DistinctBy(t => t.Name.ToLowerInvariant()).ToDictionary(t => t.Name, t => (int)UsedSeconds(t.Name)), [.. s.Later]);
+            s.Targets.Where(t => t.Limit > 0).DistinctBy(t => t.Name.ToLowerInvariant()).ToDictionary(t => t.Name, t => (int)UsedSeconds(t.Name)), [.. s.Later],
+            s.Plan, Asking is { } a ? new(a.App.Name, a.App.Path, (int)Math.Ceiling(Math.Max(0, PauseSeconds - time.GetElapsedTime(a.At).TotalSeconds)), a.App.Open) : null,
+            s.Passes.ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value)), Review());
     }
 }

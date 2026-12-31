@@ -15,6 +15,7 @@
         <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_now}" Tag="M5,3 H19 V21 H5 Z M15,11 V14" IsChecked="{Binding IsNow}" />
         <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_list}" Tag="M4,6 H20 M4,12 H20 M4,18 H14" IsChecked="{Binding IsList}" />
         <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_week}" Tag="M4,5 H20 V20 H4 Z M4,10 H20 M9,3 V7 M15,3 V7" IsChecked="{Binding IsWeek}" />
+        <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_plan}" Tag="M6,21 V3 M6,4 H19 L15,8.5 L19,13 H6" IsChecked="{Binding IsPlan}" />
         <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_log}" Tag="M5,20 V11 M12,20 V4 M19,20 V14" IsChecked="{Binding IsLog}" />
         <RadioButton Style="{StaticResource Nav}" GroupName="nav" Content="{DynamicResource nav_settings}" Tag="M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,4 V10 M7,14 V20" IsChecked="{Binding IsSettings}" />
       </StackPanel>
@@ -96,7 +97,7 @@
         </Border>
         <DockPanel Grid.Column="1" Margin="22,24" Visibility="{Binding Loading, Converter={StaticResource Vis}}">
           <StackPanel>
-            <TextBlock Text="{DynamicResource now_loading}" FontSize="24" FontWeight="Black" TextAlignment="Center" TextWrapping="Wrap" LineHeight="34" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{DynamicResource now_loading}" FontSize="24" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" LineHeight="34" AutomationProperties.LiveSetting="Polite" />
             <Border Height="58" Width="180" Margin="0,8,0,14" CornerRadius="4" Background="{StaticResource Wall}" v:Motion.Loop="pulse" />
             <Grid Width="184" Height="184"><Ellipse Stroke="{StaticResource Wall}" StrokeThickness="10" />
               <Canvas Width="110" Height="110" v:Motion.Loop="seek"><Path Data="{StaticResource KeyShape}" Stroke="{StaticResource Ink}" StrokeThickness="12" /></Canvas></Grid>
@@ -111,7 +112,7 @@
                 <Path Data="M12,2 V9 M19,2 V9" Stroke="{StaticResource Bone}" StrokeThickness="3" v:Motion.Loop="steam" />
                 <Path Data="M5,13 H26 V26 A6,6 0 0 1 20,32 H11 A6,6 0 0 1 5,26 Z" Fill="{StaticResource Ink}" /><Path Data="M26,17 H29 A4,4 0 0 1 29,25 H26" Stroke="{StaticResource Ink}" StrokeThickness="3" />
               </Canvas>
-              <TextBlock Text="{Binding Heading}" FontSize="24" FontWeight="Black" TextAlignment="Center" TextWrapping="Wrap" LineHeight="34" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Heading}" FontSize="24" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" LineHeight="34" VerticalAlignment="Center" />
             </DockPanel>
             <Grid Margin="0,0,0,8">
               <TextBlock x:Name="ClockText" Text="{Binding Clock}" FontWeight="Black" FontSize="60" LineHeight="70" LineStackingStrategy="BlockLineHeight" HorizontalAlignment="Center" FlowDirection="LeftToRight" />
@@ -127,6 +128,7 @@
             </Button>
             <v:PlanBar Height="12" Margin="0,14,0,6" Plan="{Binding Plan}" AutomationProperties.Name="{Binding PlanText}" />
             <TextBlock Text="{Binding PlanText}" FontSize="14" TextAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding MyPlan}" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="{Binding PlanNow, Converter={StaticResource Vis}}" />
             <StackPanel Visibility="{Binding Idle, Converter={StaticResource Vis}}">
               <UniformGrid Columns="2" Margin="0,10,0,0" AutomationProperties.Name="{DynamicResource mode}">
                 <RadioButton Style="{StaticResource Chip}" Margin="0,0,3,0" HorizontalContentAlignment="Center" Content="{DynamicResource mode_once}" IsChecked="{Binding Once}" />
@@ -169,8 +171,8 @@
         <Border Background="White" CornerRadius="4" Padding="20,4" VerticalAlignment="Top" Visibility="{Binding HasRows, Converter={StaticResource Vis}}">
           <DockPanel>
           <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Ink}" BorderThickness="0,0,0,2" Padding="0,6">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="66" /><ColumnDefinition Width="204" /><ColumnDefinition Width="136" /><ColumnDefinition Width="72" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
-              <TextBlock FontSize="14" FontWeight="Bold" Text="{DynamicResource col_name}" /><TextBlock Grid.Column="2" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_limit}" /><TextBlock Grid.Column="3" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_used}" /><TextBlock Grid.Column="4" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_lock}" />
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="60" /><ColumnDefinition Width="198" /><ColumnDefinition Width="126" /><ColumnDefinition Width="72" /><ColumnDefinition Width="66" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
+              <TextBlock FontSize="14" FontWeight="Bold" Text="{DynamicResource col_name}" /><TextBlock Grid.Column="2" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_limit}" /><TextBlock Grid.Column="3" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_used}" /><TextBlock Grid.Column="4" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_lock}" /><TextBlock Grid.Column="5" FontSize="14" FontWeight="Bold" Text="{DynamicResource col_pause}" ToolTip="{DynamicResource pause_what}" />
             </Grid>
           </Border>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
@@ -178,8 +180,11 @@
               <ItemsControl.ItemTemplate><DataTemplate>
                 <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" v:Motion.Rise="{Binding Fresh}">
                   <Grid MinHeight="52">
-                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="66" /><ColumnDefinition Width="204" /><ColumnDefinition Width="136" /><ColumnDefinition Width="72" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" />
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="60" /><ColumnDefinition Width="198" /><ColumnDefinition Width="126" /><ColumnDefinition Width="72" /><ColumnDefinition Width="66" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" />
+                      <TextBlock FontSize="14" TextWrapping="Wrap" HorizontalAlignment="Left" Visibility="{Binding Waits, Converter={StaticResource Vis}}"><Hyperlink Command="{Binding KeepNow}" Foreground="{StaticResource DoorEdge}"><Run Text="{Binding LaterText, Mode=OneWay}" /></Hyperlink></TextBlock>
+                    </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" Text="{DynamicResource site_only}" FontSize="14" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Visibility="{Binding IsSite, Converter={StaticResource Vis}}" />
                     <StackPanel Grid.Column="2" VerticalAlignment="Center" Visibility="{Binding IsApp, Converter={StaticResource Vis}}">
@@ -188,13 +193,13 @@
                       <TextBlock Text="{Binding Limit}" Width="82" TextAlignment="Center" FontWeight="SemiBold" VerticalAlignment="Center" />
                       <Button Style="{StaticResource Step}" Content="+" Command="{Binding More}" IsEnabled="{Binding CanMore}" AutomationProperties.Name="{Binding MoreName}" />
                       </StackPanel>
-                      <TextBlock FontSize="14" Margin="0,2,0,4" HorizontalAlignment="Left" Visibility="{Binding Waits, Converter={StaticResource Vis}}"><Hyperlink Command="{Binding KeepNow}" Foreground="{StaticResource DoorEdge}"><Run Text="{Binding LaterText, Mode=OneWay}" /></Hyperlink></TextBlock>
                     </StackPanel>
                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="{Binding Limited, Converter={StaticResource Vis}}">
                       <TextBlock Text="{Binding UsedText}" FontSize="14" /><v:Bar Height="8" Track="{StaticResource Line}" Share="{Binding UsedShare}" />
                     </StackPanel>
                     <CheckBox Grid.Column="4" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding LockName}" />
-                    <Button Grid.Column="5" Style="{StaticResource Quiet}" BorderThickness="0" Padding="6,0" Content="{DynamicResource remove}" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}" />
+                    <CheckBox Grid.Column="5" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Pause, Mode=OneWay}" Command="{Binding TogglePause}" ToolTip="{DynamicResource pause_what}" AutomationProperties.Name="{Binding PauseName}" Visibility="{Binding IsApp, Converter={StaticResource Vis}}" />
+                    <Button Grid.Column="6" Style="{StaticResource Quiet}" BorderThickness="0" Padding="6,0" Content="{DynamicResource remove}" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}" />
                   </Grid>
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
@@ -211,35 +216,122 @@
           <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" VerticalAlignment="Center" Content="{DynamicResource preset_evening}" Click="Evenings" />
           <StackPanel>
             <TextBlock Style="{StaticResource Title}" Text="{DynamicResource week_title}" />
-            <WrapPanel><TextBlock Text="{DynamicResource week_body}" Margin="0,0,14,0" /><TextBlock Text="{Binding WeekTotal}" FontWeight="Bold" /></WrapPanel>
+            <WrapPanel Visibility="{Binding WeekSettled, Converter={StaticResource Vis}}"><TextBlock Text="{DynamicResource week_body}" Margin="0,0,14,0" /><TextBlock Text="{Binding WeekTotal}" FontWeight="Bold" /></WrapPanel>
+            <TextBlock Visibility="{Binding WeekWaits, Converter={StaticResource Vis}}"><Hyperlink Command="{Binding KeepWeek}" Foreground="{StaticResource DoorEdge}"><Run Text="{DynamicResource week_later}" /></Hyperlink></TextBlock>
           </StackPanel>
         </DockPanel>
         <TextBlock x:Name="WeekMessage" DockPanel.Dock="Top" Text="{Binding Message}" FontWeight="SemiBold" MinHeight="24" AutomationProperties.LiveSetting="Polite" />
         <Border Background="White" CornerRadius="4" Padding="16,10,16,12"><v:WeekGrid x:Name="Week" /></Border>
       </DockPanel>
 
-      <!-- History -->
-      <StackPanel Margin="34,24" Visibility="{Binding IsLog, Converter={StaticResource Vis}}">
-        <TextBlock Style="{StaticResource Title}" Text="{DynamicResource log_title}" />
-        <TextBlock Text="{DynamicResource log_body}" Margin="0,0,0,16" />
-        <Border Background="White" CornerRadius="4" Padding="24,8">
-          <StackPanel>
-            <Border BorderBrush="{StaticResource Ink}" BorderThickness="0,0,0,3" Padding="0,8">
-              <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /><ColumnDefinition Width="190" /></Grid.ColumnDefinitions>
-                <TextBlock FontWeight="Bold" Text="{DynamicResource log_day}" /><TextBlock Grid.Column="1" FontWeight="Bold" Text="{DynamicResource log_time}" /><TextBlock Grid.Column="2" FontWeight="Bold" Text="{DynamicResource log_tries}" /></Grid>
-            </Border>
-            <ItemsControl ItemsSource="{Binding Log}" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
-              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                <Grid Height="62"><Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /><ColumnDefinition Width="110" /><ColumnDefinition Width="190" /></Grid.ColumnDefinitions>
-                  <TextBlock Text="{Binding Day}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  <v:Bar Grid.Column="1" Height="26" Margin="0,0,14,0" Share="{Binding Share}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Time}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="3" Text="{Binding Tries}" FontWeight="Bold" FontSize="21" VerticalAlignment="Center" /></Grid>
+      <!-- Week in review -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsLog, Converter={StaticResource Vis}}">
+        <StackPanel Margin="34,14">
+          <TextBlock Style="{StaticResource Title}" Text="{DynamicResource log_title}" />
+          <WrapPanel><TextBlock Text="{DynamicResource log_body}" Margin="0,0,14,0" /><TextBlock x:Name="LogMessage" Text="{Binding Message}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" /></WrapPanel>
+          <Border Background="White" CornerRadius="4" Padding="24,14" Margin="0,8,0,0">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="360" /><ColumnDefinition Width="40" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Style="{StaticResource Sub}" Text="{Binding KeptText}" AutomationProperties.HeadingLevel="Level2" />
+                <ItemsControl ItemsSource="{Binding Kept}" Focusable="False" Margin="-3,8,-3,6" AutomationProperties.Name="{Binding KeptText}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate><DataTemplate><Border Height="36" Margin="3" CornerRadius="2" BorderThickness="2" BorderBrush="{StaticResource Door}"><Border.Style><Style TargetType="Border"><Setter Property="Background" Value="White" /><Style.Triggers><DataTrigger Binding="{Binding}" Value="True"><Setter Property="Background" Value="{StaticResource Door}" /></DataTrigger></Style.Triggers></Style></Border.Style></Border></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Style="{StaticResource Para}" FontSize="14" Foreground="{StaticResource Soft}" Text="{DynamicResource rev_rule}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Style="{StaticResource Sub}" Text="{DynamicResource rev_hours}" AutomationProperties.HeadingLevel="Level2" />
+                <ItemsControl ItemsSource="{Binding Hours}" Focusable="False" Height="84" Margin="0,8,0,0" AutomationProperties.Name="{Binding HoursText}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate><DataTemplate><Grid Margin="1,0" Background="Transparent" ToolTip="{Binding Spoken}"><Border Height="2" VerticalAlignment="Bottom" Background="{StaticResource Wall}" />
+                    <Border VerticalAlignment="Bottom" Height="84" CornerRadius="2,2,0,0"><Border.LayoutTransform><ScaleTransform ScaleY="{Binding Share, Mode=OneWay}" /></Border.LayoutTransform><Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{StaticResource Part}" /><Style.Triggers><DataTrigger Binding="{Binding Top}" Value="True"><Setter Property="Background" Value="{StaticResource Tag}" /></DataTrigger></Style.Triggers></Style></Border.Style></Border></Grid></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <UniformGrid Columns="4"><TextBlock FontSize="12" Text="0:00" /><TextBlock FontSize="12" Text="6:00" /><TextBlock FontSize="12" Text="12:00" /><TextBlock FontSize="12" Text="18:00" /></UniformGrid>
+                <TextBlock Style="{StaticResource Para}" Margin="0,4,0,0" Text="{Binding HoursText}" />
+                <TextBlock Style="{StaticResource Para}" Text="{Binding PauseText}" Visibility="{Binding HasPauses, Converter={StaticResource Vis}}" />
+                <WrapPanel Margin="0,10,0,0" Visibility="{Binding Suggests, Converter={StaticResource Vis}}">
+                  <Button Style="{StaticResource Primary}" MinHeight="44" Margin="0,0,8,0" Content="{Binding SuggestText}" Command="{Binding TakeSuggestion}" />
+                  <Button Style="{StaticResource Quiet}" Content="{DynamicResource rev_keep}" Command="{Binding SkipSuggestion}" />
+                </WrapPanel>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Background="White" CornerRadius="4" Padding="24,2" Margin="0,10,0,0">
+            <StackPanel>
+              <Border BorderBrush="{StaticResource Ink}" BorderThickness="0,0,0,2" Padding="0,5">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /><ColumnDefinition Width="190" /></Grid.ColumnDefinitions>
+                  <TextBlock FontWeight="Bold" Text="{DynamicResource log_day}" /><TextBlock Grid.Column="1" FontWeight="Bold" Text="{DynamicResource log_time}" /><TextBlock Grid.Column="2" FontWeight="Bold" Text="{DynamicResource log_tries}" /></Grid>
               </Border>
-            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+              <ItemsControl ItemsSource="{Binding Log}" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
+                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                  <Grid Height="33"><Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /><ColumnDefinition Width="110" /><ColumnDefinition Width="190" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Day}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <v:Bar Grid.Column="1" Height="16" Margin="0,0,14,0" Share="{Binding Share}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Time}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding Tries}" FontWeight="Bold" FontSize="17" VerticalAlignment="Center" /></Grid>
+                </Border>
+              </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Para}" Margin="0,10,0,0" Text="{DynamicResource rev_help}" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- My plan -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsPlan, Converter={StaticResource Vis}}">
+        <StackPanel Margin="34,24" MaxWidth="720" HorizontalAlignment="Left">
+          <TextBlock Style="{StaticResource Title}" Text="{DynamicResource plan_title}" />
+          <TextBlock Style="{StaticResource Para}" Text="{DynamicResource plan_body}" Margin="0,0,0,18" />
+          <Label x:Name="IfLabel" Content="{DynamicResource plan_if}" Target="{Binding ElementName=IfBox}" FontWeight="Bold" FontSize="18" Padding="0,0,0,6" />
+          <TextBox x:Name="IfBox" Style="{StaticResource Field}" Height="50" FontSize="17" MaxLength="80" Text="{Binding PlanIf, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=IfLabel}" />
+          <Label x:Name="ThenLabel" Content="{DynamicResource plan_then}" Target="{Binding ElementName=ThenBox}" FontWeight="Bold" FontSize="18" Padding="0,16,0,6" />
+          <TextBox x:Name="ThenBox" Style="{StaticResource Field}" Height="50" FontSize="17" MaxLength="80" Margin="0,0,0,8" Text="{Binding PlanThen, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=ThenLabel}" />
+          <ItemsControl ItemsSource="{Binding Thens}" Focusable="False"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource Quiet}" Margin="0,0,8,8" Content="{Binding Name}" Command="{Binding DataContext.PickThen, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Grid Height="150" Width="720" Margin="0,12,0,14" Background="{StaticResource Door}">
+            <Path VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,16,0,0" Data="M0,3 H96 M0,16 H96 M0,29 H96" Stroke="{StaticResource DoorEdge}" StrokeThickness="6" />
+            <Border Background="White" CornerRadius="3" Padding="18,8" Margin="20,44,20,0" VerticalAlignment="Center" HorizontalAlignment="Center"><TextBlock Text="{Binding PlanShown}" FontWeight="Bold" FontSize="17" TextWrapping="Wrap" TextAlignment="Center" /></Border>
+          </Grid>
+          <WrapPanel><Button Style="{StaticResource Primary}" Margin="0,0,8,0" Content="{DynamicResource plan_save}" Command="{Binding SavePlan}" /><Button Style="{StaticResource Quiet}" MinHeight="48" Content="{DynamicResource plan_drop}" Command="{Binding DropPlan}" Visibility="{Binding HasPlan, Converter={StaticResource Vis}}" /></WrapPanel>
+          <TextBlock x:Name="PlanMessage" Text="{Binding Message}" FontWeight="SemiBold" MinHeight="26" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Pause before opening -->
+      <Grid Visibility="{Binding IsAsk, Converter={StaticResource Vis}}">
+        <StackPanel VerticalAlignment="Center" MaxWidth="640" Margin="34,24">
+          <TextBlock Style="{StaticResource Title}" Text="{Binding AskTitle}" AutomationProperties.LiveSetting="Assertive" />
+          <Grid Height="210" Margin="0,14,0,16" AutomationProperties.Name="{Binding AskName}">
+            <v:Bar Fill="{StaticResource Door}" Track="{StaticResource Inside}" Share="{Binding AskShare}" />
+            <TextBlock Text="{Binding AskCount}" Foreground="White" FontWeight="Black" FontSize="84" HorizontalAlignment="Center" VerticalAlignment="Center" FlowDirection="LeftToRight" />
+            <Border Background="White" CornerRadius="3" Padding="18,6" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding AskLabel, Converter={StaticResource Vis}}"><TextBlock Text="{Binding AskName}" FontWeight="Bold" FontSize="19" FlowDirection="LeftToRight" /></Border>
+          </Grid>
+          <StackPanel Visibility="{Binding AskOpen, Converter={StaticResource Vis}}">
+            <ItemsControl ItemsSource="{Binding Moods}" Focusable="False"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Style="{StaticResource Chip}" GroupName="mood" MinHeight="48" Margin="0,0,8,8" Content="{Binding Name}" IsChecked="{Binding On}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <WrapPanel Margin="0,8,0,0"><Button Style="{StaticResource Primary}" Height="56" MinWidth="170" FontSize="18" Margin="0,0,10,0" Content="{DynamicResource ask_close}" Command="{Binding CloseIt}" /><Button Style="{StaticResource Quiet}" Height="56" FontSize="16" Content="{Binding OpenLabel}" Command="{Binding OpenIt}" IsEnabled="{Binding CanOpen}" /></WrapPanel>
           </StackPanel>
-        </Border>
-      </StackPanel>
+          <TextBlock Style="{StaticResource Para}" Margin="0,12,0,0" Text="{Binding AskBody}" />
+          <TextBlock Style="{StaticResource Para}" FontWeight="Bold" FontSize="17" Margin="0,4,0,0" Text="{Binding MyPlan}" Visibility="{Binding HasPlan, Converter={StaticResource Vis}}" />
+          <TextBlock x:Name="AskMessage" Text="{Binding Message}" FontWeight="SemiBold" MinHeight="26" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </Grid>
+
+      <!-- First start -->
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsStart, Converter={StaticResource Vis}}">
+        <StackPanel Margin="34,24" MaxWidth="720" VerticalAlignment="Center">
+          <TextBlock Style="{StaticResource Title}" Text="{DynamicResource start_title}" />
+          <TextBlock Style="{StaticResource Para}" Text="{DynamicResource start_body}" Margin="0,0,0,18" />
+          <TextBlock Style="{StaticResource Sub}" Text="{DynamicResource start_what}" Margin="0,0,0,8" AutomationProperties.HeadingLevel="Level2" />
+          <ItemsControl ItemsSource="{Binding StartWhat}" Focusable="False"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource Pick}" Margin="0,0,8,8" Content="{Binding Name}" IsChecked="{Binding On}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <TextBlock Style="{StaticResource Sub}" Text="{DynamicResource start_when}" Margin="0,14,0,8" AutomationProperties.HeadingLevel="Level2" />
+          <ItemsControl ItemsSource="{Binding StartWhen}" Focusable="False"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><RadioButton Style="{StaticResource Chip}" GroupName="when" Margin="0,0,8,8" Content="{Binding Name}" IsChecked="{Binding On}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Label x:Name="InsteadLabel" Content="{DynamicResource start_then}" Target="{Binding ElementName=InsteadBox}" FontSize="19" FontWeight="Bold" Padding="0,14,0,8" />
+          <TextBox x:Name="InsteadBox" Style="{StaticResource Field}" Height="50" FontSize="17" MaxLength="80" Margin="0,0,0,8" Text="{Binding PlanThen, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=InsteadLabel}" />
+          <ItemsControl ItemsSource="{Binding Thens}" Focusable="False"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource Quiet}" Margin="0,0,8,8" Content="{Binding Name}" Command="{Binding DataContext.PickThen, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <WrapPanel Margin="0,18,0,0"><Button Style="{StaticResource Primary}" Height="54" MinWidth="170" FontSize="17" Margin="0,0,10,0" Content="{DynamicResource start_go}" Command="{Binding StartGo}" /><Button Style="{StaticResource Quiet}" Height="54" Content="{DynamicResource start_skip}" Command="{Binding StartSkip}" /></WrapPanel>
+          <TextBlock x:Name="StartMessage" Text="{Binding Message}" FontWeight="SemiBold" MinHeight="26" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </ScrollViewer>
 
       <!-- Settings -->
       <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsSettings, Converter={StaticResource Vis}}">
@@ -256,7 +348,7 @@
                 <StackPanel>
                   <TextBlock Style="{StaticResource Sub}" Text="{Binding Title}" AutomationProperties.HeadingLevel="Level2" />
                   <ItemsControl ItemsSource="{Binding Rows}" Focusable="False"><ItemsControl.ItemTemplate><DataTemplate>
-                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" MinHeight="58">
+                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" MinHeight="54">
                       <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="{Binding IsNumber, Converter={StaticResource Vis}}">
                           <Button Style="{StaticResource Step}" Content="−" Command="{Binding Less}" IsEnabled="{Binding CanLess}" AutomationProperties.Name="{Binding LessName}" />
@@ -308,7 +400,7 @@
           </Grid>
         </Border>
         <StackPanel Grid.Column="1" Margin="30" VerticalAlignment="Center">
-          <TextBlock FontSize="24" FontWeight="Black" LineHeight="34" TextWrapping="Wrap" Text="{DynamicResource br_title}" />
+          <TextBlock FontSize="24" FontWeight="Bold" LineHeight="34" TextWrapping="Wrap" Text="{DynamicResource br_title}" />
           <TextBlock Style="{StaticResource Para}" Text="{Binding BreakBody}" Margin="0,6,0,16" />
           <Button Style="{StaticResource Quiet}" HorizontalAlignment="Left" Content="{Binding BreakLabel}" Visibility="{Binding BreakAvailable, Converter={StaticResource Vis}}" Command="{Binding Break}" />
         </StackPanel>

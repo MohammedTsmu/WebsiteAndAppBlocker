@@ -46,6 +46,17 @@ static class Texts
         ? n switch { 1 => "ساعة واحدة", 2 => "ساعتان", >= 3 and <= 10 => $"{n} ساعات", _ => $"{n} ساعة" }
         : n == 1 ? "1 hour" : $"{n} hours";
 
+    public static string Days(int n) => Arabic ? Count(n, "يومًا واحدًا", "يومين", "أيام", "يومًا") : n == 1 ? "1 day" : $"{n} days";
+
+    /// <summary>Two hours of the day in words: "9 to 11 at night".</summary>
+    public static string Between(int from, int to)
+    {
+        static int Twelve(int h) => h % 12 == 0 ? 12 : h % 12;
+        if (!Arabic) return $"{Twelve(from)} {(from % 24 < 12 ? "am" : "pm")} to {Twelve(to)} {(to % 24 < 12 ? "am" : "pm")}";
+        var part = to switch { < 5 => "بعد منتصف الليل", < 12 => "صباحًا", < 16 => "ظهرًا", < 20 => "مساءً", _ => "ليلًا" };
+        return $"من {Twelve(from)} إلى {Twelve(to)} {part}";
+    }
+
     public static string LockCount(int n) => Arabic
         ? n switch { 0 => "لا توجد خزائن مفعّلة", 1 => "أقفل خزانة واحدة", 2 => "أقفل خزانتين", <= 10 => $"أقفل {n} خزائن", _ => $"أقفل {n} خزانة" }
         : n switch { 0 => "No lockers turned on", 1 => "Lock 1 locker", _ => $"Lock {n} lockers" };

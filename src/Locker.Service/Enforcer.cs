@@ -48,7 +48,7 @@ sealed class Enforcer(Engine engine, IAppHost apps, TimeProvider time, ILogger<E
                 (engine.Problem, last) = ("hosts", null);
             }
             var (attempts, running) = guard.Sweep(wanted.Apps, wanted.Watched, wanted.VpnApps);
-            engine.Tick(attempts, running);
+            engine.Tick(attempts, running, guard.Pause(wanted.Paused));
         }
     }
 

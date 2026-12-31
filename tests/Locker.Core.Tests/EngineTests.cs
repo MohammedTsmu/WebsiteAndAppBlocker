@@ -254,7 +254,7 @@ public class EngineTests
     [Fact]
     public void Break_can_be_turned_off_or_ended_early()
     {
-        Do("add", "x.com"); Do("options", options: new(BreakMinutes: 0)); Do("start", minutes: 50);
+        Do("add", "x.com"); Do("options", options: new(BreakMinutes: 0, Tomorrow: false)); Do("start", minutes: 50);
         Assert.Equal("break-off", Do("break").Error);
         Do("unlock-ask"); Run(TimeSpan.FromMinutes(10)); Do("unlock-finish", Yes);
         Do("options", options: new(BreakMinutes: 10)); Do("start", minutes: 50); Do("break");
@@ -307,7 +307,7 @@ public class EngineTests
         Do("add", "x.com"); Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 15); Use("Steam", TimeSpan.FromMinutes(15));
         Assert.Equal("limit-spent", Do("limit", "Steam", minutes: 60).Error);
         Assert.Equal("limit-spent", Do("remove", "Steam").Error);
-        Assert.Equal("limit-spent", Do("options", options: new(Strict: false)).Error);
+        Assert.Equal("later", Do("options", options: new(Strict: false)).Text); Assert.True(e.View().Options.Strict);
         Rounds(); Do("start", flag: true); Run(TimeSpan.FromMinutes(26));
         Assert.True(e.View().Resting); Assert.Equal(["Steam"], e.Wanted().Apps);
     }
@@ -432,11 +432,10 @@ public class EngineTests
         Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 30); clock.Go(TimeSpan.FromMinutes(11));
         Assert.Equal("later", Do("options", options: new(Strict: false, Focus: 40)).Text);
         Assert.True(e.View().Options is { Strict: true, Focus: 40 });
-        Do("options", options: e.View().Options with { Focus = 60 });
+        Do("options", options: e.View().Later!.Single().Options! with { Focus = 60 });
         Assert.Equal("later", Do("limit", "Steam", minutes: 60).Text);
         NextDay();
         Assert.True(e.View().Options is { Strict: false, Focus: 60 }); Assert.Equal(60, Limit());
-        Assert.Null(Do("limit", "Steam", minutes: 90).Text); // without strict mode nothing waits
     }
 
     [Fact]
@@ -533,5 +532,190 @@ public class EngineTests
         Do("start", minutes: 10); Assert.NotEmpty(e.Wanted().BrowserSites);
         e.Problem = null; Assert.NotEmpty(e.Wanted().BrowserSites); // until this lock ends
         Run(TimeSpan.FromMinutes(10)); Do("start", minutes: 10); Assert.Empty(e.Wanted().BrowserSites);
+    }
+
+    // ---- 2.2 ----
+
+    void Later() { clock.Go(TimeSpan.FromMinutes(11)); e.Tick(); } // the ten minutes for undoing a slip are over
+    void Seen() => e.Handle(new("state"), new(Window: true, Admin: false));
+    string[] Paused => [.. e.Wanted().Paused.Select(p => p.Name)];
+    void Ask(string app = "Discord", bool open = false) { Seen(); e.Tick(0, null, [new(app, $@"C:\Apps\{app}.exe", open)]); }
+    Response Open(string reason = "bored") => Do("pause-open", "Discord", items: [reason]);
+
+    [Fact]
+    public void A_pause_asks_counts_to_ten_and_opens_for_ten_minutes()
+    {
+        Do("add", "Discord.exe"); Assert.True(Do("pause", "Discord", true).Ok); Seen();
+        Assert.Equal(["Discord"], Paused);
+        Ask(); Assert.Equal(("Discord", 10), (e.View().Ask!.Name, e.View().Ask!.Seconds));
+        Assert.Equal("waiting", Open().Error);
+        Run(TimeSpan.FromSeconds(5)); Ask(); // opening it again does not start over
+        Run(TimeSpan.FromSeconds(5)); Seen();
+        Assert.Equal("reason", Open("").Error); Assert.Equal("reason", Open("other").Error);
+        Assert.True(Open().Ok); Assert.Null(e.View().Ask); Assert.Empty(Paused);
+        Assert.Equal(600, e.View().Passes!["discord"]);
+        Run(TimeSpan.FromMinutes(5)); e.Flush(); Restart(); Seen(); Assert.Empty(Paused); // survives a restart
+        Run(TimeSpan.FromMinutes(5)); Seen();
+        Assert.True(e.Wanted().Paused.Single().Expired);
+        Assert.True(e.View().Review is { Asked: 1, Closed: 0, Reason: "bored" });
+        Assert.Equal(1, e.View().Days.Single().Attempts);
+    }
+
+    [Fact]
+    public void Closing_it_is_counted_and_an_unanswered_question_goes_away()
+    {
+        Do("add", "Discord.exe"); Do("pause", "Discord", true);
+        Ask(); Assert.True(Do("pause-close").Ok); Assert.Null(e.View().Ask);
+        Ask(); Run(TimeSpan.FromMinutes(2)); Assert.Null(e.View().Ask); Assert.Equal("invalid", Open().Error);
+        Assert.True(e.View().Review is { Asked: 2, Closed: 1 });
+    }
+
+    [Fact]
+    public void A_lock_and_a_used_up_limit_outrank_the_pause()
+    {
+        Do("add", "Discord.exe"); Do("pause", "Discord", true); Do("limit", "Discord", minutes: 15); Ask();
+        Do("start", minutes: 10); Seen();
+        Assert.Empty(Paused); Assert.Null(e.View().Ask); Assert.Equal(["Discord"], e.Wanted().Apps);
+        Assert.Equal("invalid", Open().Error);
+        Run(TimeSpan.FromMinutes(10)); Seen(); Assert.Equal(["Discord"], Paused);
+        Use("Discord", TimeSpan.FromMinutes(15)); Seen();
+        Assert.Empty(Paused); Assert.Equal(["Discord"], e.Wanted().Apps);
+    }
+
+    [Fact]
+    public void Time_after_a_pause_counts_toward_the_limit()
+    {
+        Do("add", "Discord.exe"); Do("pause", "Discord", true); Do("limit", "Discord", minutes: 15);
+        Ask(); Run(TimeSpan.FromSeconds(10)); Open(); Use("Discord", TimeSpan.FromMinutes(3));
+        Assert.Equal(180, e.View().Used!["Discord"]);
+    }
+
+    [Fact]
+    public void Without_the_window_nothing_is_paused()
+    {
+        Do("add", "Discord.exe"); Do("pause", "Discord", true); Seen(); Assert.NotEmpty(Paused);
+        clock.Go(TimeSpan.FromSeconds(6)); Assert.Empty(Paused);
+        e.Handle(new("state"), new(Window: false, Admin: true)); Assert.Empty(Paused);
+        Assert.Equal("invalid", Do("pause", "x.com", true).Error is "missing" ? "invalid" : "");
+        Do("add", "x.com"); Assert.Equal("invalid", Do("pause", "x.com", true).Error);
+    }
+
+    [Fact]
+    public void A_plan_is_kept_shown_and_can_be_cleared()
+    {
+        Assert.Equal("plan", Do("plan", items: ["I open YouTube", " "]).Error);
+        Assert.Equal("invalid", Do("plan").Error);
+        Assert.True(Do("plan", items: ["I open\n YouTube", "I walk"]).Ok);
+        e.Flush(); Restart(); Assert.Equal(new IfThen("I open YouTube", "I walk"), e.View().Plan);
+        Do("plan", items: [new string('a', 500), "b"]); Assert.Equal(80, e.View().Plan!.If.Length);
+        Do("plan", items: ["", ""]); Assert.Null(e.View().Plan);
+    }
+
+    [Fact]
+    public void Everything_that_loosens_starts_tomorrow_and_tightening_now()
+    {
+        Do("add", "x.com"); Do("add", "Discord.exe"); Do("pause", "Discord", true); Do("week", hours: [40, 41]); Later();
+        Assert.Equal("later", Do("enable", "x.com", false).Text);
+        Assert.Equal("later", Do("pause", "Discord", false).Text);
+        Assert.Equal("later", Do("week", hours: [41, 50]).Text);
+        Assert.Equal("later", Do("options", options: new(WaitMinutes: 0, BreakMinutes: 0)).Text);
+        var v = e.View();
+        Assert.True(v.Targets.All(t => t.Enabled) && v.Targets.Single(t => t.Name == "Discord").Pause);
+        Assert.Equal([40, 41, 50], v.Week); // added now, taken away tomorrow
+        Assert.Equal((10, 0), (v.Options.WaitMinutes, v.Options.BreakMinutes));
+        NextDay(); v = e.View();
+        Assert.False(v.Targets.Single(t => t.Name == "x.com").Enabled); Assert.False(v.Targets.Single(t => t.Name == "Discord").Pause);
+        Assert.Equal([41, 50], v.Week); Assert.Equal(0, v.Options.WaitMinutes); Assert.Empty(v.Later!);
+    }
+
+    [Fact]
+    public void The_rule_itself_can_only_be_turned_off_from_tomorrow()
+    {
+        Do("add", "x.com"); Later();
+        Assert.Equal("later", Do("options", options: new(Tomorrow: false)).Text);
+        Assert.Equal("later", Do("remove", "x.com").Text);
+        NextDay(); Assert.False(e.View().Options.Tomorrow); Assert.Empty(e.View().Targets);
+        Do("add", "y.com"); Later(); Assert.Null(Do("remove", "y.com").Text); Assert.Empty(e.View().Targets);
+    }
+
+    [Fact]
+    public void Setting_up_is_free_and_so_is_what_protects_nothing()
+    {
+        Assert.Null(Do("options", options: new(WaitMinutes: 0)).Text);
+        Do("add", items: ["x.com", "y.com"]); Assert.Null(Do("remove", "y.com").Text); Assert.Single(e.View().Targets);
+        Do("enable", "x.com", false); Later();
+        Assert.Null(Do("remove", "x.com").Text); Assert.Empty(e.View().Targets);
+    }
+
+    [Fact]
+    public void Several_changes_can_wait_and_removing_replaces_them()
+    {
+        Do("add", "Discord.exe"); Do("limit", "Discord", minutes: 30); Later();
+        Do("limit", "Discord", minutes: 60); Do("enable", "Discord", false); Assert.Equal(2, e.View().Later!.Count);
+        Assert.Null(Do("enable", "Discord", true).Text); Assert.Equal("limit", e.View().Later!.Single().Kind);
+        Do("remove", "Discord"); Assert.Equal("remove", e.View().Later!.Single().Kind);
+        Do("later-cancel", "Discord"); NextDay(); Assert.Equal(30, Limit("Discord"));
+        Do("week", hours: [40]); Later(); Do("week", hours: []); Do("later-cancel", "week"); NextDay(); Assert.Equal([40], e.View().Week);
+    }
+
+    [Fact]
+    public void Without_the_rule_the_running_block_is_still_held()
+    {
+        Do("add", "x.com"); Do("options", options: new(Tomorrow: false)); Do("week", hours: [9, 10, 60]);
+        Assert.Equal("strict", Do("week", hours: [60]).Error); Assert.True(Do("week", hours: [9, 10]).Ok);
+    }
+
+    [Fact]
+    public void A_scheduled_block_added_by_mistake_is_held_until_it_ends()
+    {
+        Do("add", "x.com"); Later(); Do("week", hours: [9, 10]); Assert.True(e.View().Locked);
+        Do("week", hours: []); Assert.True(e.View().Locked); Assert.Equal([9, 10], e.View().Week);
+    }
+
+    [Fact]
+    public void The_review_counts_days_and_never_starts_over()
+    {
+        Do("add", "x.com"); Do("options", options: new(WaitMinutes: 0));
+        for (var d = 0; d < 33; d++)
+        {
+            Do("start", minutes: 10); Run(TimeSpan.FromMinutes(2));
+            if (d is 10 or 32) { Do("unlock-ask"); Assert.True(Do("unlock-finish", Yes).Ok); }
+            Run(TimeSpan.FromMinutes(8)); if (d < 32) NextDay();
+        }
+        var kept = e.View().Review!.Kept;
+        Assert.Equal((30, 28, false), (kept.Length, kept.Count(k => k), kept[^1]));
+    }
+
+    [Fact]
+    public void One_suggestion_a_week_for_the_two_busiest_hours()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 1); Use("Steam", TimeSpan.FromMinutes(1));
+        clock.Go(TimeSpan.FromHours(11.75)); // 21:16
+        for (var i = 0; i < 4; i++) e.Tick(1); Assert.Null(e.View().Review!.SuggestHour);
+        clock.Go(TimeSpan.FromHours(1)); e.Tick(1);
+        Assert.Equal(21, e.View().Review!.SuggestHour);
+        Assert.True(Do("suggest", flag: true).Ok);
+        Assert.Equal(14, e.View().Week.Length); Assert.Contains(21, e.View().Week); Assert.Contains(6 * 24 + 22, e.View().Week);
+        Assert.False(e.View().Locked); // not in the middle of the evening it was accepted in
+        Assert.Null(e.View().Review!.SuggestHour); Assert.Equal("invalid", Do("suggest", flag: true).Error);
+        NextDay(); Assert.True(e.View().Locked);
+    }
+
+    [Fact]
+    public void Keeping_things_as_they_are_is_asked_again_after_a_week()
+    {
+        Do("add", "x.com"); e.Tick(9); Do("suggest", flag: false); Assert.Empty(e.View().Week);
+        for (var d = 0; d < 6; d++) { NextDay(); e.Tick(9); Assert.Null(e.View().Review!.SuggestHour); }
+        NextDay(); Assert.NotNull(e.View().Review!.SuggestHour);
+    }
+
+    [Fact]
+    public void State_saved_by_2_1_keeps_its_lists_and_gets_the_new_rule()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(folder, "state.json"), """{"version":2,"targets":[{"name":"Steam","kind":"App","enabled":true,"limit":30}],"week":[40],"options":{"strict":true,"focus":60},"days":{"2027-01-02":{"focusSeconds":600,"attempts":3}}}""");
+        e = new(new FileStore(folder), clock);
+        Assert.True(e.View() is { Options: { Tomorrow: true, Focus: 60 }, Review.Kept: [true], Plan: null }); Assert.Equal(30, Limit());
+        Directory.Delete(folder, true);
     }
 }

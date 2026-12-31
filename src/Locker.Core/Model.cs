@@ -5,8 +5,11 @@ namespace Locker.Core;
 
 public enum TargetKind { Site, App }
 
-/// <summary>Limit: minutes a day for an app, 0 for none. It holds with or without a lock.</summary>
-public sealed record Target(string Name, TargetKind Kind, bool Enabled = true, int Limit = 0);
+/// <summary>Limit: minutes a day for an app, 0 for none. It holds with or without a lock. Pause: outside a lock, opening the app asks why first.</summary>
+public sealed record Target(string Name, TargetKind Kind, bool Enabled = true, int Limit = 0, bool Pause = false);
+
+/// <summary>The person's own words: "if I open YouTube while studying, then I walk for five minutes".</summary>
+public sealed record IfThen(string If, string Then);
 
 /// <summary>Every setting that affects blocking. Wait and Notify are how 2.0 stored two of them; <see cref="Clean"/> converts them.</summary>
 public sealed record Options(
@@ -14,7 +17,8 @@ public sealed record Options(
     int Focus = 50, int Rest = 10, int Rounds = 3,
     int WaitMinutes = 10, int BreakMinutes = 5,
     bool Browser = false, bool CloseVpn = false, bool WarnVpn = true,
-    int SoonMinutes = 5, bool NearLimit = true)
+    int SoonMinutes = 5, bool NearLimit = true,
+    bool Tomorrow = true)
 {
     /// <summary>The allowed range of each number. The window reads the same table.</summary>
     public static readonly IReadOnlyDictionary<string, (int Least, int Most, int Step)> Ranges = new Dictionary<string, (int, int, int)>
@@ -35,13 +39,32 @@ public sealed record Options(
 
     /// <summary>True when going to the other settings would make a lock easier to escape.</summary>
     public bool Loosens(Options next) => (Strict && !next.Strict) || next.WaitMinutes < WaitMinutes || next.BreakMinutes > BreakMinutes
-        || (Browser && !next.Browser) || (CloseVpn && !next.CloseVpn);
+        || (Browser && !next.Browser) || (CloseVpn && !next.CloseVpn) || (Tomorrow && !next.Tomorrow);
+
+    /// <summary>The wanted settings, but nowhere weaker than both these and <paramref name="before"/>. What is held back starts tomorrow.</summary>
+    public Options Hold(Options before, Options wanted) => wanted with
+    {
+        Strict = wanted.Strict || (Strict && before.Strict),
+        WaitMinutes = Math.Max(wanted.WaitMinutes, Math.Min(WaitMinutes, before.WaitMinutes)),
+        BreakMinutes = Math.Min(wanted.BreakMinutes, Math.Max(BreakMinutes, before.BreakMinutes)),
+        Browser = wanted.Browser || (Browser && before.Browser),
+        CloseVpn = wanted.CloseVpn || (CloseVpn && before.CloseVpn),
+        Tomorrow = wanted.Tomorrow || (Tomorrow && before.Tomorrow),
+    };
 }
 
 public sealed class DayStats
 {
     public double FocusSeconds { get; set; }
     public int Attempts { get; set; }
+    /// <summary>The attempts again, by hour of the day.</summary>
+    public int[]? Hours { get; set; }
+    /// <summary>Locks that were opened early.</summary>
+    public int Early { get; set; }
+    /// <summary>Pauses before opening an app, and how many of them ended with closing it.</summary>
+    public int Asked { get; set; }
+    public int Closed { get; set; }
+    public SortedDictionary<string, int>? Reasons { get; set; }
 }
 
 /// <summary>Everything that must survive a restart. Lives in ProgramData, writable by the service only.</summary>
@@ -90,10 +113,15 @@ public sealed class LockerState
     public string? ZoneDay { get; set; }
     /// <summary>What was asked to become weaker. It starts on the first day after <see cref="Change.Day"/>.</summary>
     public List<Change> Later { get; set; } = [];
+    public IfThen? Plan { get; set; }
+    /// <summary>Seconds for which an app stays open after its pause.</summary>
+    public Dictionary<string, double> Passes { get; set; } = [];
+    /// <summary>The day on which the last weekly suggestion was answered.</summary>
+    public string? SuggestDay { get; set; }
 }
 
-/// <summary>Kind is the command: "limit", "remove" or "options".</summary>
-public sealed record Change(string Kind, string Day, string? Name = null, int Limit = 0, Options? Options = null);
+/// <summary>Kind is the command: "limit", "enable", "pause", "remove", "week" or "options".</summary>
+public sealed record Change(string Kind, string Day, string? Name = null, int Limit = 0, Options? Options = null, int[]? Hours = null);
 
 /// <summary>Who sent a command: our own window, and somebody with an administrator account.</summary>
 public sealed record Caller(bool Window, bool Admin);
@@ -120,6 +148,12 @@ public sealed record Request(
 
 public sealed record DayView(string Date, int FocusMinutes, int Attempts);
 
+/// <summary>An app that waits for an answer. Open: it is still running, its ten minutes are over.</summary>
+public sealed record AskView(string Name, string? Path, int Seconds, bool Open);
+
+/// <summary>Kept: one entry for each of the last days with a lock, false when it was opened early. Hours: attempts of the last week.</summary>
+public sealed record ReviewView(bool[] Kept, int[] Hours, int Asked, int Closed, string? Reason, int? SuggestHour);
+
 /// <summary>What the window may see. Never contains hashes.</summary>
 public sealed record StateView(
     IReadOnlyList<Target> Targets,
@@ -145,7 +179,11 @@ public sealed record StateView(
     int TotalSeconds = 0,
     bool VpnOff = false,
     IReadOnlyDictionary<string, int>? Used = null,
-    IReadOnlyList<Change>? Later = null);
+    IReadOnlyList<Change>? Later = null,
+    IfThen? Plan = null,
+    AskView? Ask = null,
+    IReadOnlyDictionary<string, int>? Passes = null,
+    ReviewView? Review = null);
 
 /// <summary>Text: a new recovery code, or "later" when the change starts tomorrow.</summary>
 public sealed record Response(bool Ok, string? Error = null, string? Text = null, StateView? State = null);

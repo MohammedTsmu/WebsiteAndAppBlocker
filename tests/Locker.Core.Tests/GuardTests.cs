@@ -190,6 +190,36 @@ public class AppGuardTests
     }
 
     [Fact]
+    public void A_paused_app_closes_when_opened_and_is_asked_about_once()
+    {
+        Assert.Empty(guard.Pause([new("Discord")]));
+        apps.Open("Discord"); apps.Open("Discord");
+        var asked = Assert.Single(guard.Pause([new("Discord")]));
+        Assert.Equal(new("Discord", @"C:\Apps\Discord.exe", false), asked); Assert.Empty(apps.Running);
+        Assert.Empty(guard.Pause([])); apps.Open("Discord"); // the ten minutes
+        guard.Pause([]); Assert.Single(apps.Running);
+    }
+
+    [Fact]
+    public void An_app_open_before_the_pause_is_left_alone_with_all_it_starts()
+    {
+        apps.Open("chrome"); Assert.Empty(guard.Pause([new("chrome")]));
+        apps.Open("chrome"); clock.Go(TimeSpan.FromMinutes(5));
+        Assert.Empty(guard.Pause([new("chrome")])); Assert.Equal(2, apps.Running.Count);
+        apps.Running.Clear(); guard.Pause([new("chrome")]); apps.Open("chrome");
+        Assert.Single(guard.Pause([new("chrome")])); Assert.Empty(apps.Running);
+    }
+
+    [Fact]
+    public void When_the_ten_minutes_end_it_is_asked_about_and_gets_time_to_save()
+    {
+        apps.Open("Discord");
+        Assert.True(Assert.Single(guard.Pause([new("Discord", Expired: true)])).Open);
+        clock.Go(TimeSpan.FromSeconds(29)); Assert.Empty(guard.Pause([new("Discord", true)])); Assert.Single(apps.Running);
+        clock.Go(TimeSpan.FromSeconds(1)); guard.Pause([new("Discord", true)]); Assert.Empty(apps.Running);
+    }
+
+    [Fact]
     public void Browser_list_leaves_other_peoples_entries_alone()
     {
         var now = new Dictionary<string, string> { ["1"] = "school-rule.com", ["90001"] = "x.com", ["90002"] = "old.com" };

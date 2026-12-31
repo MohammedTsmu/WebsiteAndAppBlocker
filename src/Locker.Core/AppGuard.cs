@@ -2,6 +2,11 @@ namespace Locker.Core;
 
 public sealed record RunningApp(int Id, long Started, string Name, string? Path, string? OriginalName, int SessionId);
 
+/// <summary>Expired: its ten minutes just ended, so an open one has to close or be asked about again.</summary>
+public sealed record PausedApp(string Name, bool Expired = false);
+
+public sealed record AskedApp(string Name, string? Path, bool Open);
+
 public interface IAppHost
 {
     /// <summary>Only processes whose name could matter need full details.</summary>
@@ -19,6 +24,8 @@ public sealed class AppGuard(IAppHost host, TimeProvider time, string windowsFol
     readonly HashSet<(int, long)> graced = [];
     readonly Dictionary<string, long> lastAttempt = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, long> since = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (bool Expired, long At)> pausedSince = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<(int, long), string> wasOpen = [];
 
     /// <summary>Closes blocked and quiet apps. Returns new attempts to open a blocked one, and the watched apps that are open.</summary>
     public (int Attempts, IReadOnlyCollection<(string Name, int Id)> Running) Sweep(IReadOnlyCollection<string> blocked, IReadOnlyCollection<string>? watched = null, IReadOnlyCollection<string>? quiet = null)
@@ -48,6 +55,33 @@ public sealed class AppGuard(IAppHost host, TimeProvider time, string windowsFol
             lastAttempt[app.Name] = now;
         }
         return (attempts, running);
+    }
+
+    /// <summary>
+    /// Outside a lock: closes a paused app when it is opened, so the window can ask why. One that was open before the pause
+    /// began is left alone, with everything it starts. One whose ten minutes are over gets time to save.
+    /// </summary>
+    public IReadOnlyList<AskedApp> Pause(IReadOnlyCollection<PausedApp> paused)
+    {
+        var names = paused.ToDictionary(p => p.Name, p => p.Expired, StringComparer.OrdinalIgnoreCase);
+        foreach (var gone in pausedSince.Keys.Where(k => !names.ContainsKey(k)).ToList()) pausedSince.Remove(gone);
+        if (names.Count == 0) { wasOpen.Clear(); return []; }
+
+        var match = names.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = names.Keys.Where(n => pausedSince.TryAdd(n, (names[n], time.GetTimestamp()))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var running = host.List().Select(a => (App: a, Name: Match(a, match), Key: (a.Id, a.Started))).Where(r => r.Name is not null).ToList();
+        foreach (var gone in wasOpen.Where(w => !match.Contains(w.Value) || !running.Exists(r => r.Key == w.Key)).ToList()) wasOpen.Remove(gone.Key);
+
+        var asked = new Dictionary<string, AskedApp>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (app, name, key) in running)
+        {
+            var (expired, at) = pausedSince[name!];
+            if (added.Contains(name!) || wasOpen.ContainsValue(name!)) wasOpen[key] = name!;
+            if (!wasOpen.ContainsKey(key)) { if (host.Close(app)) asked.TryAdd(name!, new(name!, app.Path, false)); }
+            else if (expired && added.Contains(name!)) asked.TryAdd(name!, new(name!, app.Path, true));
+            else if (expired && time.GetElapsedTime(at) >= Grace) host.Close(app);
+        }
+        return [.. asked.Values];
     }
 
     string? Match(RunningApp app, HashSet<string> names)

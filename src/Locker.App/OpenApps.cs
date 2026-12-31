@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using Locker.Core;
 
@@ -25,6 +26,21 @@ static class OpenApps
             using (p)
                 if (p.SessionId == session && names.Contains(p.ProcessName) && !Names.IsProtectedApp(p.ProcessName))
                     try { p.CloseMainWindow(); } catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Opens the program again after its pause. Only one that this person, Windows or an administrator put there: another user must not choose what runs here.</summary>
+    public static bool Reopen(string? path)
+    {
+        try
+        {
+            if (path is null || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(path)) return false;
+            using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var owner = new System.IO.FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
+            if (owner is null || (owner != me.User?.Value && owner is not ("S-1-5-18" or "S-1-5-32-544") && !owner.StartsWith("S-1-5-80-956008885-", StringComparison.Ordinal))) return false;
+            using var p = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = System.IO.Path.GetDirectoryName(path) });
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or System.IO.IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
     }
 
     /// <summary>The program in front, for daily limits. 0 when the screen is locked or nothing is open.</summary>

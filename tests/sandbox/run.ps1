@@ -3,6 +3,7 @@
 # Uses a sandbox that is already open and leaves it open. Otherwise starts one without network and closes it.
 # -Test upgrade -Extra <folder with the version 1 msi> tests the move from version 1.
 # -Test update -Extra <folder with the previous version 2 setup> tests an update in the middle of a lock.
+# -Test habits tests the first questions, the pause, the plan, "starts tomorrow" and the review.
 # -Test features tests rounds, daily limits, and blocking inside the browser.
 param([string]$Test = 'inside', [string]$Extra)
 $ErrorActionPreference = 'Stop'

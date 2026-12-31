@@ -20,7 +20,7 @@ var thread = new Thread(() =>
     var app = new Application();
     foreach (var part in new[] { "Text/en", "Theme" })
         app.Resources.MergedDictionaries.Add(new() { Source = new Uri($"/Locker.App;component/{part}.xaml", UriKind.Relative) });
-    foreach (var language in new[] { "ar", "en" })
+    foreach (var language in args.Length > 1 ? [args[1]] : new[] { "ar", "en" })
     {
         Texts.Use(language);
         Shoot(language, "now", new());
@@ -28,6 +28,15 @@ var thread = new Thread(() =>
         Shoot(language, "list", new());
         Shoot(language, "tomorrow", new(), "TOMORROW");
         Shoot(language, "week", new());
+        Shoot(language, "weeklater", new(), "WEEKLATER");
+        Shoot(language, "setlater", new(), "SETLATER");
+        Shoot(language, "plan", new());
+        Shoot(language, "start", new(), "EMPTY");
+        Shoot(language, "ask", new(), "ASK");
+        Shoot(language, "askready", new(), "ASK", "s", "MOOD");
+        Shoot(language, "stay", new(), "STAY");
+        Shoot(language, "closed", new(), "ASK", "CLOSE");
+        Shoot(language, "opened", new(), "ASK", "s", "MOOD", "OPEN");
         Shoot(language, "log", new());
         Shoot(language, "settings", new());
         Shoot(language, "loading", new(), "LOADING");
@@ -50,15 +59,24 @@ return failed == 0 ? 0 : 1;
 
 void Shoot(string language, string name, Skip clock, params string[] steps)
 {
-    var model = new AppModel(new DemoBackend(clock, steps.Contains("EMPTY")));
+    if (args.Length > 2 && !args[2..].Contains(name)) return;
+    var backend = new DemoBackend(clock, steps.Contains("EMPTY"));
+    var model = new AppModel(backend);
     var window = new MainWindow(model);
     if (!steps.Contains("LOADING")) model.Refresh().Wait();
     foreach (var s in steps)
         if (s == "+") { clock.By += TimeSpan.FromMinutes(11); model.Refresh().Wait(); }
         else if (s == "TOMORROW") { model.Run(new("limit", "Discord", Minutes: 90)).Wait(); model.Run(new("remove", "Discord")).Wait(); model.Run(new("limit", "Discord", Minutes: 60)).Wait(); }
+        else if (s == "s") { clock.By += TimeSpan.FromSeconds(10); model.Refresh().Wait(); }
+        else if (s == "WEEKLATER") model.Run(new("week", Hours: [32, 33])).Wait();
+        else if (s == "SETLATER") model.Run(new("options", Options: new(Strict: false, WaitMinutes: 3))).Wait();
+        else if (s is "ASK" or "STAY") { backend.Ask("Discord", s == "STAY"); model.Refresh().Wait(); }
+        else if (s == "MOOD") { model.Moods[2].On = true; }
+        else if (s == "CLOSE") model.CloseIt.Execute(null);
+        else if (s == "OPEN") model.OpenIt.Execute(null);
         else if (s == "VPN") model.VpnFound = true;
         else if (s is not ("EMPTY" or "SMALL" or "LOADING" or "REFUSED")) model.Run(s == "start" ? new(s, Flag: true) : new(s)).Wait();
-    model.Screen = name switch { "running" or "empty" or "small" or "loading" or "rest" or "vpn" => "now", "refused" => "settings", "tomorrow" => "list", "waiting" or "ready" => "unlock", _ => name };
+    if (name is not ("ask" or "askready" or "stay" or "closed" or "opened")) model.Screen = name switch { "weeklater" => "week", "setlater" => "settings", "running" or "empty" or "small" or "loading" or "rest" or "vpn" => "now", "refused" => "settings", "tomorrow" => "list", "waiting" or "ready" => "unlock", _ => name };
 
     if (name == "refused") model.SettingGroups[1].Rows[0].Flip!.Execute(null);
 

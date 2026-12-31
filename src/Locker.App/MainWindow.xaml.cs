@@ -26,9 +26,9 @@ partial class MainWindow : Window
         DataContext = model;
         model.AskPassword = why => Task.FromResult(PasswordDialog.Ask(this, model, why));
         model.PropertyChanged += (_, _) => Follow();
-        model.Refused += () => { foreach (var m in (FrameworkElement[])[NowMessage, ListNote, WeekMessage, SettingsMessage, PhraseMessage]) Motion.Shake(m); };
+        model.Refused += () => { foreach (var m in (FrameworkElement[])[AskMessage, PlanMessage, StartMessage, LogMessage, NowMessage, ListNote, WeekMessage, SettingsMessage, PhraseMessage]) Motion.Shake(m); };
         Nav.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) => { if (FindIcon((DependencyObject)e.OriginalSource) is { } icon) Motion.Hop(icon); }));
-        Week.Edited += async hours => { await model.Run(new("week", Hours: hours)); Week.Show(model.State.Week, force: true); };
+        Week.Edited += async hours => { await model.Run(new("week", Hours: hours)); Week.Show(model.Week, force: true); };
         Wall.SizeChanged += (_, _) => SizeDoors();
         SizeDoors();
         ApplyLanguage();
@@ -40,7 +40,7 @@ partial class MainWindow : Window
 
     void Follow()
     {
-        Week.Show(model.State.Week);
+        Week.Show(model.Week);
         SizeDoors();
         ClockText.FontSize = model.Clock.Length > 7 ? 46 : model.Clock.Length > 5 ? 52 : 60;
         if (shown != model.Screen)
@@ -79,6 +79,7 @@ partial class MainWindow : Window
         Week.Build();
         Groups.Items.Refresh();
         foreach (var r in model.Rows) r.ChangedAll();
+        foreach (var c in (Choice[])[.. model.Moods, .. model.Thens, .. model.StartWhat, .. model.StartWhen]) c.ChangedAll();
         model.ChangedAll();
     }
 
@@ -112,7 +113,7 @@ partial class MainWindow : Window
 
     async void Evenings(object s, RoutedEventArgs e)
     {
-        var hours = model.State.Week.Concat(from d in Enumerable.Range(0, 5) from h in Enumerable.Range(16, 6) select d * 24 + h);
+        var hours = model.Week.Concat(from d in Enumerable.Range(0, 5) from h in Enumerable.Range(16, 6) select d * 24 + h);
         await model.Run(new("week", Hours: [.. hours.Distinct()]));
     }
     async void ClearWeek(object s, RoutedEventArgs e) => await model.Run(new("week", Hours: []));
@@ -184,5 +185,5 @@ partial class MainWindow : Window
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
 
     /// <summary>Closing hides to the tray. The service does the blocking either way.</summary>
-    protected override void OnClosing(CancelEventArgs e) { e.Cancel = true; model.Forget(); Hide(); base.OnClosing(e); }
+    protected override void OnClosing(CancelEventArgs e) { e.Cancel = true; model.Forget(); model.HideAsk(); Hide(); base.OnClosing(e); }
 }

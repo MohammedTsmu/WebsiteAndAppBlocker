@@ -54,6 +54,8 @@ try {
     Edit-State { param($s) $s.later[0].day = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }
     Check 'and starts when tomorrow comes' { $s = State; ($s.targets | Where-Object name -EQ 'testgame').limit -eq 60 -and @($s.later).Count -eq 0 }
 
+    Edit-State { param($s) $s.options.tomorrow = $false } # so that settings can go back and forth below
+    $set.tomorrow = $false
     Say '== inside the browser'
     [Tunnel]::Start(8899)
     $edge = @{name = 'Edge'; exe = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"}

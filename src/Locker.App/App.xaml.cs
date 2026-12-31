@@ -33,6 +33,7 @@ partial class App : Application
         window.IsVisibleChanged += (_, _) => { if (!window.IsVisible) ExplainTray(demo); };
         BuildTray();
         model.Moved += Announce;
+        model.Asking += Question;
         if (!e.Args.Contains("--tray")) Open();
 
         await model.Refresh();
@@ -52,6 +53,24 @@ partial class App : Application
         if (r is { Ok: true, Text: { } code }) PasswordDialog.ShowCode(null, code);
         else if (r is not null) MessageBox.Show(Texts.Error(r.Error), Texts.Get("app"));
         Shutdown(r?.Ok == true ? 0 : 1);
+    }
+
+    WindowState? behind;
+    bool hidden;
+
+    /// <summary>The window comes forward with the question, and afterwards goes back to where it was.</summary>
+    void Question(bool asked)
+    {
+        if (!asked)
+        {
+            if (hidden) window!.Hide(); else if (behind is { } state) window!.WindowState = state;
+            (hidden, behind) = (false, null);
+            return;
+        }
+        (hidden, behind) = (!window!.IsVisible, window.WindowState == WindowState.Minimized ? WindowState.Minimized : null);
+        Open();
+        window.Topmost = true; // Windows may not let it take the focus, but it has to be seen
+        window.Topmost = false;
     }
 
     void Open()
@@ -91,6 +110,9 @@ partial class App : Application
 
     void Say(string key, params object[] args) => tray?.ShowBalloonTip(5000, Texts.Get("app"), Texts.Get(key, args), Forms.ToolTipIcon.None);
 
+    /// <summary>The same, followed by the person's own plan.</summary>
+    void SayPlan(string key, params object[] args) => tray?.ShowBalloonTip(6000, Texts.Get("app"), $"{Texts.Get(key, args)}\n{model.MyPlan}".TrimEnd(), Forms.ToolTipIcon.None);
+
     async Task LookForVpn()
     {
         if (!model.State.Locked) { vpnTold = false; model.VpnFound = false; return; }
@@ -112,7 +134,8 @@ partial class App : Application
         }
         else if (before.Locked && !now.Locked) Say("say_end");
         else if (!before.Resting && now.Resting) Say("say_rest", Texts.Minutes((now.RemainingSeconds + 30) / 60));
-        else if (Shut(now) && Tries(now) > Tries(before)) Say("say_try", Texts.Clock(now.RemainingSeconds));
+        else if (Shut(now) && Tries(now) > Tries(before)) SayPlan("say_try", Texts.Clock(now.RemainingSeconds));
+        else if (!now.Locked && now.Ask is null && before.Ask is null && Tries(now) > Tries(before)) SayPlan("say_try_spent");
 
         foreach (var t in now.Targets.Where(t => t.Limit > 0))
         {
@@ -121,7 +144,7 @@ partial class App : Application
             else if (left > 0 && was > left && t.Limit > 5 && now.Options.NearLimit && near.Add(t.Name)) Say("say_near", t.Name, Texts.Minutes((left + 59) / 60));
             else if (left <= 0 && was > 0)
             {
-                Say("say_spent", t.Name);
+                SayPlan("say_spent", t.Name);
                 if (!model.IsDemo) OpenApps.AskToClose([t.Name]);
             }
         }
