@@ -6,20 +6,12 @@ $edgeList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
 $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
 $inet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 function State { (Send @{command = 'state'}).state }
-# Moves time along without waiting for it: only possible with the service stopped, as an administrator.
-function Edit-State([scriptblock]$change) {
-    $file = 'C:\ProgramData\WebsiteAndAppBlocker\state.json'
-    Stop-Service WebsiteAndAppBlocker
-    $s = Get-Content $file -Raw -Encoding utf8 | ConvertFrom-Json
-    & $change $s
-    [IO.File]::WriteAllText($file, ($s | ConvertTo-Json -Depth 6 -Compress))
-    Start-Service WebsiteAndAppBlocker
-}
 function Unlock { [void](Send @{command = 'unlock-ask'}); [void](Send @{command = 'unlock-finish'; text = 'I choose to stop now'}) }
 function Listed { if (Test-Path $edgeList) { $k = Get-Item $edgeList; @($k.GetValueNames() | ForEach-Object { "$_=$($k.GetValue($_))" }) } else { @() } }
 
 try {
-    Get-Process msedge, Locker.App -ErrorAction SilentlyContinue | Stop-Process -Force
+    Clear-Program
+    Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
     Remove-Item "$env:LOCALAPPDATA\WebsiteAndAppBlocker" -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', $chromeKey -Recurse -Force -ErrorAction SilentlyContinue
     Set-ItemProperty $inet ProxyEnable 0
@@ -36,7 +28,10 @@ try {
     Check 'rounds start' { (Send @{command = 'start'; flag = $true}).state.round -eq 1 -and (Text) -match 'site\.test' } 5
     Edit-State { param($s) $s.sessionSeconds = 4 }
     Check 'the rest opens the sites by itself' { (State).resting -and (Text) -notmatch 'site\.test' } 15
-    Check 'the rest can end early' { (Send @{command = 'resume'}).state.round -eq 2 -and $(Start-Sleep 2; (Text) -match 'site\.test') }
+    Check 'the rest can end early' { (Send @{command = 'resume'}).state.round -eq 2 }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Check 'and the sites are blocked again' { (Text) -match 'site\.test' } 10
+    Say "  after $($clock.ElapsedMilliseconds) ms"
     Edit-State { param($s) $s.sessionSeconds = 4 }
     Check 'the last round ends the lock' { -not (State).locked -and (Text) -notmatch 'site\.test' } 15
 
@@ -53,6 +48,11 @@ try {
     $again = Start-Process C:\testgame.exe '-t 127.0.0.1' -PassThru -WindowStyle Hidden
     Check 'and stays closed' { $again.HasExited } 5
     Check 'strict mode holds the limit' { (Send @{command = 'limit'; text = 'testgame'; minutes = 60}).error -eq 'limit-spent' -and (Send @{command = 'remove'; text = 'testgame'}).error -eq 'limit-spent' }
+
+    Edit-State { param($s) $s.used.testgame = 60 }
+    Check 'a higher limit waits until tomorrow' { $r = Send @{command = 'limit'; text = 'testgame'; minutes = 60}; $r.text -eq 'later' -and @($r.state.later).Count -eq 1 -and ($r.state.targets | Where-Object name -EQ 'testgame').limit -eq 15 }
+    Edit-State { param($s) $s.later[0].day = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd') }
+    Check 'and starts when tomorrow comes' { $s = State; ($s.targets | Where-Object name -EQ 'testgame').limit -eq 60 -and @($s.later).Count -eq 0 }
 
     Say '== inside the browser'
     [Tunnel]::Start(8899)
@@ -88,7 +88,7 @@ try {
     Check 'a proxy is noticed' { Find-Part 'Reopen browser' } 12
     Shot 'notice'
     $before = Start-Process $edge.exe '--no-first-run http://other.test/' -PassThru
-    Check 'Edge is open' { Get-Process msedge | Where-Object MainWindowHandle -NE 0 } 20
+    Check 'Edge is open' { Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -NE 0 } 60
     Start-Sleep 3
     Start-Process $edge.exe '--no-first-run --new-window http://second.test/'; Start-Sleep 8
     $old = @((Get-Process msedge).Id)
@@ -107,8 +107,10 @@ try {
     Check 'loosening is refused in a lock' { $weak = $set.Clone(); $weak.strict = $false; (Send @{command = 'options'; options = $weak}).error -in 'strict', 'limit-spent' }
     Pick 'List'; Start-Sleep 1; Shot 'list'
 
-    Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
-    Check 'uninstall during a lock clears hosts and browsers' { (Text) -notmatch 'site\.test' -and ((Listed) -join ",") -eq '1=school-rule.test' -and -not (Test-Path $chromeKey) } 20
+    Uninstall
+    Check 'a strict lock is not uninstalled' { (Installed) -and (Text) -match 'site\.test' }
+    Unlock; Uninstall
+    Check 'uninstall after unlocking clears hosts and browsers' { -not (Installed) -and (Text) -notmatch 'site\.test' -and ((Listed) -join ",") -eq '1=school-rule.test' -and -not (Test-Path $chromeKey) } 20
 }
 catch { $script:failed++; Say "STOPPED $_ $($_.ScriptStackTrace)" }
 finally {

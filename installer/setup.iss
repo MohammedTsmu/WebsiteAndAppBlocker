@@ -39,6 +39,8 @@ en.OldVersion=Version 1 is still installed. Two blockers at once get in each oth
 ar.OldVersion=الإصدار الأول ما زال مثبتًا، ووجود برنامجي حجب معًا يسبب تعارضًا.%n%nهل نزيل الإصدار الأول الآن؟ ستبقى قوائمك محفوظة.
 en.ServiceFailed=The blocking service could not be started. Restart the computer, then open the program again.
 ar.ServiceFailed=تعذر تشغيل خدمة الحجب. أعد تشغيل الجهاز ثم افتح البرنامج.
+en.Held=A strict lock is running, so the program cannot be removed now.%n%nOpen the program and choose "Unlock early": after the wait and the sentence you can remove it.
+ar.Held=يعمل الآن قفل صارم، فلا يمكن إزالة البرنامج.%n%nافتح البرنامج واطلب الفتح المبكر. بعد الانتظار وكتابة الجملة تستطيع إزالته.
 
 [Files]
 Source: "..\out\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -119,6 +121,13 @@ begin
   Sc('failure {#Service} reset= 86400 actions= restart/2000/restart/5000/restart/30000');
   if Sc('start {#Service}') <> 0 then
     SuppressibleMsgBox(CustomMessage('ServiceFailed'), mbError, MB_OK, IDOK);
+end;
+
+{ Removing the program is no shortcut out of a strict lock. The way out stays the same: the wait, then the sentence. }
+function InitializeUninstall: Boolean;
+begin
+  Result := Run(ExpandConstant('{app}\Locker.Service.exe'), '--held') <> 1;
+  if not Result then SuppressibleMsgBox(CustomMessage('Held'), mbInformation, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

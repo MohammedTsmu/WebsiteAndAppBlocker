@@ -33,6 +33,18 @@ static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool TerminateProcess(nint handle, uint code);
 
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint id);
+
+    /// <summary>The program file of a running process.</summary>
+    public static string? PathOf(int id)
+    {
+        var handle = OpenProcess(QueryLimited, false, id);
+        if (handle == 0) return null;
+        try { return PathOf(handle); } finally { CloseHandle(handle); }
+    }
+
     public static unsafe string? PathOf(nint handle)
     {
         var buffer = stackalloc char[1024];

@@ -84,6 +84,17 @@ public class HostsTests : IDisposable
     }
 
     [Fact]
+    public void Nobody_can_take_the_file_for_themselves_once_it_is_held()
+    {
+        var hosts = new HostsFile(File1); hosts.Apply(["x.com"]); hosts.Hold();
+        Assert.Throws<IOException>(() => File.Open(File1, FileMode.Open, FileAccess.Read, FileShare.None));
+        Assert.True(hosts.Apply(["y.com"])); // we still write
+        hosts.Hold(); Assert.Contains("y.com", File.ReadAllText(File1));
+        File.Move(File1, File1 + ".old"); Assert.True(hosts.Apply(["y.com"])); hosts.Hold(); // and it may be replaced
+        hosts.Dispose();
+    }
+
+    [Fact]
     public void State_falls_back_to_the_previous_copy()
     {
         var store = new FileStore(dir);
@@ -137,13 +148,22 @@ public class AppGuardTests
     {
         string[] names = ["csrss", "explorer", "notepad", "agent", "ghost"];
         guard.Sweep(names);
-        apps.Open("csrss", @"C:\Apps\csrss.exe");
         apps.Open("explorer", @"C:\Windows\explorer.exe");
         apps.Open("notepad", @"C:\Windows\System32\notepad.exe");
         apps.Open("agent", session: 0);
         apps.Running.Add(new(999, 1, "ghost", null, null, 1));
         guard.Sweep(names);
         Assert.Empty(apps.Closed);
+    }
+
+    [Fact]
+    public void A_name_or_folder_of_windows_hides_nothing()
+    {
+        guard.Sweep(["game", "notes"]);
+        apps.Open("explorer", @"C:\Users\kid\explorer.exe", original: "game");
+        apps.Open("notes", @"C:\Windows\Temp\notes.exe"); apps.Copied.Add(@"C:\Windows\Temp\notes.exe");
+        guard.Sweep(["game", "notes"]);
+        Assert.Equal(["explorer", "notes"], apps.Closed);
     }
 
     [Fact]

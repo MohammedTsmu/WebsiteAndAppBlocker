@@ -10,12 +10,13 @@ sealed class PasswordDialog : Window
 {
     readonly StackPanel body = new() { Margin = new(28, 22, 28, 24) };
 
-    PasswordDialog(Window owner, string title)
+    PasswordDialog(Window? owner, string title)
     {
-        (Owner, Title, Width, SizeToContent, ResizeMode) = (owner, Texts.Get("app"), 460, SizeToContent.Height, ResizeMode.NoResize);
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
-        (FontFamily, FontSize, FlowDirection) = (owner.FontFamily, 15, owner.FlowDirection);
+        if (owner is not null) Owner = owner;
+        (Title, Width, SizeToContent, ResizeMode) = ( Texts.Get("app"), 460, SizeToContent.Height, ResizeMode.NoResize);
+        WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = owner is null;
+        (FontFamily, FontSize, FlowDirection) = ((FontFamily)FindResource("Body"), 15, Texts.Arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight);
         (Background, Foreground) = ((Brush)FindResource("Floor"), (Brush)FindResource("Ink"));
         Content = body;
         body.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("Title"), FontSize = 26 });
@@ -55,7 +56,7 @@ sealed class PasswordDialog : Window
         return forgot ? Recover(owner, model) : string.IsNullOrEmpty(result) ? null : result;
     }
 
-    public static string? AskNew(Window owner)
+    public static string? AskNew(Window? owner)
     {
         string? result = null;
         var d = new PasswordDialog(owner, Texts.Get("dlg_new"));
@@ -90,7 +91,7 @@ sealed class PasswordDialog : Window
         return result;
     }
 
-    public static void ShowCode(Window owner, string code)
+    public static void ShowCode(Window? owner, string code)
     {
         var d = new PasswordDialog(owner, Texts.Get("dlg_code"));
         d.Note(Texts.Get("dlg_code_save"));

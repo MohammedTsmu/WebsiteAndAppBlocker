@@ -194,4 +194,10 @@
   <s:String x:Key="err_break-rounds">Your rests are set in the rounds.</s:String>
   <s:String x:Key="err_break-off">Breaks are turned off in the settings.</s:String>
   <s:String x:Key="err_limit-spent">Today’s limit is used up, and strict mode holds it until midnight.</s:String>
+  <s:String x:Key="later_set">Saved. It starts tomorrow; today stays as it is.</s:String>
+  <s:String x:Key="later_cancel">Tomorrow: {0} · Cancel</s:String>
+  <s:String x:Key="later_removed">removed</s:String>
+  <s:String x:Key="set_strict_later">Turns off tomorrow. Press the switch to cancel</s:String>
+  <s:String x:Key="warn_save">Could not save, maybe because the disk is full. The lock goes on and saving is tried again.</s:String>
+  <s:String x:Key="err_admin-needed">The first password is set by an administrator.</s:String>
 </ResourceDictionary>

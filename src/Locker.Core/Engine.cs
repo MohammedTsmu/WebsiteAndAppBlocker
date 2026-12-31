@@ -10,6 +10,7 @@ public sealed record Wanted(IReadOnlyList<string> Domains, IReadOnlyList<string>
 public sealed class Engine
 {
     public const int ReadySeconds = 10 * 60, MaxLimit = 24 * 60;
+    const int MovedSeconds = 120, FreshMinutes = 10;
     const int MaxFailures = 5, HoursInWeek = 168, MaxTargets = 500;
 
     readonly Lock gate = new();
@@ -20,25 +21,90 @@ public sealed class Engine
     int failures;
     long failedAt;
     (int Id, long At)? front;
+    readonly IUptime? uptime;
+    double lastUp;
+    DateTime lastWall;
+    TimeZoneInfo zone = TimeZoneInfo.Utc, zoneSeen = TimeZoneInfo.Utc;
+    bool saveFailed, hostsFailed, postponed;
+    (long At, List<Target> Targets, Options Options)? before;
 
     public string? Problem { get; set; }
 
-    public Engine(IStateStore store, TimeProvider time)
+    public Engine(IStateStore store, TimeProvider time, IUptime? uptime = null)
     {
         this.store = store;
         this.time = time;
+        this.uptime = uptime;
         s = store.Load();
         s.Options = s.Options.Clean();
         lastTick = lastSave = time.GetTimestamp();
+        (lastUp, lastWall) = (Up, Wall);
+        zoneSeen = time.LocalTimeZone;
+        zone = ReadZone(s.Zone) ?? zoneSeen;
+        s.Zone ??= zone.ToSerializedString();
+        if (zoneSeen.ToSerializedString() != s.Zone) s.ZoneDay ??= DayKey; // changed while the service was not running
 
         // Time passes while the computer is off. A clock set backwards never adds time.
-        var away = s.SavedUtc == default ? 0 : Math.Max(0, (time.GetUtcNow().UtcDateTime - s.SavedUtc).TotalSeconds);
+        var away = s.SavedUtc == default ? 0 : Math.Max(0, Away());
         Pass(away);
         if (s.UnlockSeconds is { } u) s.UnlockSeconds = u - away;
         Settle();
     }
 
-    DateTime Now => time.GetLocalNow().DateTime;
+    // ---- A clock that cannot be moved to get out ----
+
+    DateTime Wall => time.GetUtcNow().UtcDateTime;
+    double Up => uptime?.Seconds ?? time.GetElapsedTime(0).TotalSeconds;
+    DateTime Utc => Wall.AddSeconds(-s.Jump);
+    DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(Utc, zone);
+
+    /// <summary>Something that a moved clock would end early.</summary>
+    bool AtStake => Locked || s.Later.Count > 0 || s.Targets.Any(t => t.Limit > 0 && UsedSeconds(t.Name) > 0);
+
+    double Away()
+    {
+        if (uptime is not null && s.Boot == uptime.Boot && Up >= s.SavedUp)
+        {
+            // Only the service was restarted: Windows itself knows how long that took.
+            var passed = Up - s.SavedUp;
+            var moved = (Wall - s.SavedUtc).TotalSeconds - passed;
+            s.Jump = Math.Abs(moved) > MovedSeconds ? moved : 0;
+            return passed;
+        }
+        // After a real restart there is only the clock, moved as before or put right meanwhile.
+        // The shorter story is the safe one. If it went back even further, time stands where it was.
+        double same = (Utc - s.SavedUtc).TotalSeconds, right = (Wall - s.SavedUtc).TotalSeconds;
+        if (same < 0 && right < 0) { s.Jump = right; return 0; }
+        if (same >= 0 && (right < 0 || same <= right)) return same;
+        s.Jump = 0;
+        return right;
+    }
+
+    /// <summary>Notices a moved clock or a changed time zone. Called before every answer.</summary>
+    void Watch()
+    {
+        var (up, wall) = (Up, Wall);
+        var moved = (wall - lastWall).TotalSeconds - (up - lastUp);
+        (lastUp, lastWall) = (up, wall);
+        if (Math.Abs(moved) > MovedSeconds) s.Jump += moved;
+        if (s.Jump != 0 && (Math.Abs(s.Jump) <= MovedSeconds || !AtStake)) s.Jump = 0;
+
+        if (!ReferenceEquals(time.LocalTimeZone, zoneSeen)) zoneSeen = time.LocalTimeZone;
+        else if (s.ZoneDay is null) return;
+        var name = zoneSeen.ToSerializedString();
+        if (name == s.Zone) { s.ZoneDay = null; return; }
+        s.ZoneDay ??= DayKey;
+        // A traveller's new zone counts from the next day, so it is no way out of today's hours.
+        if (Locked || (s.ZoneDay == DayKey && (s.Week.Count > 0 || AtStake))) return;
+        (zone, s.Zone, s.ZoneDay) = (zoneSeen, name, null);
+    }
+
+    static TimeZoneInfo? ReadZone(string? text)
+    {
+        try { return text is null ? null : TimeZoneInfo.FromSerializedString(text); }
+        catch (Exception e) when (e is System.Runtime.Serialization.SerializationException or ArgumentException) { return null; }
+    }
+
     static int Slot(DateTime t) => (int)t.DayOfWeek * 24 + t.Hour;
     bool Scheduled => s.Week.Contains(Slot(Now)) && !(s.SkipScheduleUntil > Now);
     bool Locked => s.SessionSeconds > 0 || Scheduled;
@@ -52,6 +118,8 @@ public sealed class Engine
     {
         lock (gate)
         {
+            Watch();
+            if (Locked && Problem == "hosts") hostsFailed = true; // for the rest of this lock
             var sites = s.Targets.Where(t => t.Enabled && t.Kind == TargetKind.Site).Select(t => t.Name).ToList();
             var apps = s.Targets.Where(t => t.Kind == TargetKind.App).ToLookup(t => Spent(t) || (Blocking && t.Enabled));
             return new(
@@ -60,7 +128,7 @@ public sealed class Engine
                 [.. apps[false].Where(t => t.Limit > 0).Select(t => t.Name)],
                 Blocking && (s.Options.CloseVpn || s.VpnOff) ? Catalog.VpnApps : [],
                 // An open browser notices a change only when it is opened again, so this stays the same for the whole lock.
-                Locked && s.Options.Browser ? Catalog.Shortest(sites) : []);
+                Locked && (s.Options.Browser || hostsFailed) ? Catalog.Shortest(sites) : []);
         }
     }
 
@@ -73,6 +141,7 @@ public sealed class Engine
             var now = time.GetTimestamp();
             var passed = Math.Max(0, time.GetElapsedTime(lastTick, now).TotalSeconds);
             lastTick = now;
+            Watch();
             var before = (Locked, Blocking, s.UnlockSeconds is null);
 
             if (Blocking || attempts > 0)
@@ -126,13 +195,17 @@ public sealed class Engine
 
     public void Flush() { lock (gate) Save(); }
 
-    public StateView View() { lock (gate) return Snapshot(); }
+    public StateView View() { lock (gate) { Watch(); return Snapshot(); } }
 
-    public Response Handle(Request r)
+    /// <param name="who">Null inside tests and the demo, where everything is trusted.</param>
+    public Response Handle(Request r, Caller? who = null)
     {
         lock (gate)
         {
-            if (r.Front is { } id) front = (id, time.GetTimestamp());
+            Watch();
+            postponed = false;
+            // Only our own window is believed about the program in front. Others could hide a game from its limit.
+            if (r.Front is { } id && who is null or { Window: true }) front = (id, time.GetTimestamp());
             string? text = null;
             var error = r.Command switch
             {
@@ -150,13 +223,16 @@ public sealed class Engine
                 "unlock-cancel" => CancelUnlock(),
                 "unlock-finish" => FinishUnlock(r),
                 "break" => TakeBreak(),
+                "later-cancel" => CancelLater(r),
+                // Otherwise anyone at this computer could lock its owner out of the settings.
+                "password" when s.PasswordHash is null && who is { Admin: false } => "admin-needed",
                 "password" => SetPassword(r, out text),
                 "password-remove" => RemovePassword(r),
                 "password-reset" => ResetPassword(r, out text),
                 _ => "unknown"
             };
             if (error is null && r.Command != "state") Save();
-            return new Response(error is null, error, text, Snapshot());
+            return new Response(error is null, error, error is null && postponed ? "later" : text, Snapshot());
         }
     }
 
@@ -164,6 +240,7 @@ public sealed class Engine
 
     string? Add(Request r)
     {
+        Remember();
         var added = 0;
         string? last = null;
         foreach (var raw in r.Items ?? [r.Text ?? ""])
@@ -191,7 +268,10 @@ public sealed class Engine
     {
         if (FindByText(r) is not (>= 0 and var at)) return "missing";
         if (Weaken(r, s.Targets[at]) is { } no) return no;
+        var t = s.Targets[at];
+        if (t.Limit > 0 && s.Options.Strict && Was(t) is { Limit: > 0 }) return Postpone(new("remove", DayKey, t.Name));
         s.Targets.RemoveAt(at);
+        Forget(t.Name);
         return null;
     }
 
@@ -202,7 +282,10 @@ public sealed class Engine
         if (t.Kind != TargetKind.App || r.Minutes is not (>= 0 and <= MaxLimit and var minutes)) return "invalid";
         var weaker = t.Limit > 0 && (minutes == 0 || minutes > t.Limit);
         if (weaker && Weaken(r, t) is { } no) return no;
+        if (weaker && s.Options.Strict && Was(t) is { Limit: > 0 and var was } && (minutes == 0 || minutes > was)) return Postpone(new("limit", DayKey, t.Name, minutes));
+        Remember();
         s.Targets[at] = t with { Limit = minutes };
+        Forget(t.Name);
         return null;
     }
 
@@ -225,6 +308,15 @@ public sealed class Engine
         // Strict mode also protects a daily limit that is used up.
         if (s.Options.Strict && !o.Strict && s.Targets.Any(Spent)) return "limit-spent";
         if (s.Options.Loosens(o) && Weaken(r) is { } no) return no;
+        // Other settings may still change while strict mode waits to end.
+        if (s.Later.Exists(c => c.Kind == "options") && o.Strict) { s.Options = o; Postpone(new("options", s.Later.Find(c => c.Kind == "options")!.Day, Options: o with { Strict = false })); postponed = false; return null; }
+        // Without this, turning strict mode off would be the way around a limit that starts tomorrow.
+        if (s.Options.Strict && !o.Strict && s.Targets.Any(t => t.Limit > 0) && (Fresh?.Options ?? s.Options).Strict)
+        {
+            s.Options = o with { Strict = true };
+            return Postpone(new("options", DayKey, Options: o));
+        }
+        Remember();
         s.Options = o;
         return null;
     }
@@ -324,6 +416,43 @@ public sealed class Engine
         return null;
     }
 
+    // ---- Weaker from tomorrow ----
+
+    /// <summary>What it was like before the latest changes, for ten minutes: a slip can be undone at once.</summary>
+    (long At, List<Target> Targets, Options Options)? Fresh => before is { } b && time.GetElapsedTime(b.At) < TimeSpan.FromMinutes(FreshMinutes) ? b : null;
+
+    void Remember() { if (Fresh is null) before = (time.GetTimestamp(), [.. s.Targets], s.Options); }
+
+    /// <summary>The rule a change is measured against. Null when it is too new to count.</summary>
+    Target? Was(Target t) => Fresh is { } b ? b.Targets.Find(x => x.Kind == t.Kind && x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase)) : t;
+
+    void Forget(string? name) => s.Later.RemoveAll(c => c.Name is not null && c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    string? Postpone(Change c)
+    {
+        s.Later.RemoveAll(x => string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase));
+        s.Later.Add(c);
+        postponed = true;
+        return null;
+    }
+
+    string? CancelLater(Request r) =>
+        s.Later.RemoveAll(c => string.Equals(c.Name ?? c.Kind, r.Text, StringComparison.OrdinalIgnoreCase)) > 0 ? null : "missing";
+
+    void ApplyLater()
+    {
+        if (s.Later.Count == 0 || (Locked && s.Options.Strict)) return;
+        foreach (var c in s.Later.Where(c => string.CompareOrdinal(c.Day, DayKey) < 0).ToList())
+        {
+            s.Later.Remove(c);
+            var at = s.Targets.FindIndex(t => t.Name.Equals(c.Name, StringComparison.OrdinalIgnoreCase));
+            if (c.Kind == "options" && c.Options is not null) s.Options = c.Options.Clean();
+            else if (at < 0) continue;
+            else if (c.Kind == "remove") s.Targets.RemoveAt(at);
+            else if (c.Kind == "limit") s.Targets[at] = s.Targets[at] with { Limit = c.Limit };
+        }
+    }
+
     // ---- Rules ----
 
     /// <summary>Anything that makes blocking weaker passes through here.</summary>
@@ -387,7 +516,9 @@ public sealed class Engine
     {
         if (s.SkipScheduleUntil <= Now) s.SkipScheduleUntil = null;
         if (s.UnlockSeconds <= -ReadySeconds) s.UnlockSeconds = null;
+        ApplyLater();
         if (Locked) return;
+        hostsFailed = false;
         s.UnlockSeconds = null;
         s.BreakSeconds = 0;
         s.BreakUsed = s.VpnOff = s.Resting = false;
@@ -404,9 +535,11 @@ public sealed class Engine
 
     void Save()
     {
-        s.SavedUtc = time.GetUtcNow().UtcDateTime;
+        (s.SavedUtc, s.SavedUp, s.Boot) = (Utc, Up, uptime?.Boot);
         lastSave = time.GetTimestamp();
-        store.Save(s);
+        // A full disk must not end the protection. The next try is seconds away.
+        try { store.Save(s); saveFailed = false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { saveFailed = true; }
     }
 
     StateView Snapshot()
@@ -421,8 +554,8 @@ public sealed class Engine
             (int)Math.Ceiling(left), (int)Math.Ceiling(s.BreakSeconds),
             s.UnlockSeconds is { } u ? (int)Math.Ceiling(Math.Max(0, u)) : null, s.UnlockSeconds <= 0,
             NextStart(), s.PasswordHash is not null,
-            [.. s.Days.Select(d => new DayView(d.Key, (int)(d.Value.FocusSeconds / 60), d.Value.Attempts))], Problem,
+            [.. s.Days.Select(d => new DayView(d.Key, (int)(d.Value.FocusSeconds / 60), d.Value.Attempts))], Problem ?? (saveFailed ? "save" : null),
             rounds ? s.Round : 0, rounds ? s.Rounds : 0, Resting, s.RoundFocus, s.RoundRest, (int)Math.Ceiling(length), (int)Math.Ceiling(total), s.VpnOff,
-            s.Targets.Where(t => t.Limit > 0).DistinctBy(t => t.Name.ToLowerInvariant()).ToDictionary(t => t.Name, t => (int)UsedSeconds(t.Name)));
+            s.Targets.Where(t => t.Limit > 0).DistinctBy(t => t.Name.ToLowerInvariant()).ToDictionary(t => t.Name, t => (int)UsedSeconds(t.Name)), [.. s.Later]);
     }
 }

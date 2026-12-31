@@ -1,6 +1,7 @@
 # Runs INSIDE Windows Sandbox only. Updates the previous version 2 in the middle of a lock.
 try { . "$PSScriptRoot\common.ps1" } catch { throw }
 try {
+    Clear-Program
     Remove-Item "$env:LOCALAPPDATA\WebsiteAndAppBlocker" -Recurse -Force -ErrorAction SilentlyContinue
     [IO.File]::WriteAllText($hosts, "10.1.2.3 my-own-server`r`n")
     $p = Start-Process "$PSScriptRoot\previous.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
@@ -23,7 +24,8 @@ try {
     Start-Process "$app\Locker.App.exe"
     Check 'window opens' { (Get-Process Locker.App).MainWindowHandle -ne 0 } 25
     Start-Sleep 3; Shot 'updated'
-    Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+    [void](Send @{command = 'unlock-ask'}); [void](Send @{command = 'unlock-finish'; text = 'I choose to stop now'})
+    Uninstall
     Check 'uninstall frees everything' { (Text) -notmatch 'example|managed block' } 20
 }
 catch { $script:failed++; Say "STOPPED $_ $($_.ScriptStackTrace)" }

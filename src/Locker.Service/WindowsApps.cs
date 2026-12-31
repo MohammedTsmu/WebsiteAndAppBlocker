@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Locker.Core;
 
 namespace Locker.Service;
@@ -41,6 +43,14 @@ sealed class WindowsApps : IAppHost
                 && Native.TerminateProcess(handle, 1);
         }
         finally { Native.CloseHandle(handle); }
+    }
+
+    static readonly SecurityIdentifier Installer = new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"), System = new(WellKnownSidType.LocalSystemSid, null);
+
+    public bool BelongsToWindows(string path)
+    {
+        try { return new FileInfo(path).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner && (owner == Installer || owner == System); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return true; } // unsure: leave Windows alone
     }
 
     string? Original(string path)

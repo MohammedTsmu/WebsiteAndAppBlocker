@@ -19,6 +19,7 @@ partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--password")) { await FirstPassword(); return; }
         var demo = e.Args.Contains("--demo");
         signal = new(false, EventResetMode.AutoReset, ShowSignal + (demo ? ".Demo" : ""), out var first);
         if (!first) { signal.Set(); Shutdown(); return; } // already open: bring that one forward
@@ -40,6 +41,17 @@ partial class App : Application
         var (busy, beats) = (false, 0);
         timer.Tick += async (_, _) => { if (busy) return; busy = true; try { await model.Refresh(); if (!demo && ++beats % 5 == 0) await LookForVpn(); } finally { busy = false; } };
         timer.Start();
+    }
+
+    /// <summary>Started once with administrator rights, only to set the first password.</summary>
+    async Task FirstPassword()
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        Texts.Use(Settings.Load().LanguageOrDefault);
+        var r = PasswordDialog.AskNew(null) is { } typed ? await new ServiceBackend().Send(new("password", typed)) : null;
+        if (r is { Ok: true, Text: { } code }) PasswordDialog.ShowCode(null, code);
+        else if (r is not null) MessageBox.Show(Texts.Error(r.Error), Texts.Get("app"));
+        Shutdown(r?.Ok == true ? 0 : 1);
     }
 
     void Open()

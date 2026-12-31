@@ -385,4 +385,153 @@ public class EngineTests
     }
 
     [Fact] public void Unknown_commands_are_refused() => Assert.Equal("unknown", Do("format-disk").Error);
+
+    // ---- 2.1.1 ----
+
+    void Serve() => e = new(store, clock, clock); // the way the service runs: it knows how long Windows has been running
+    int Limit(string app = "Steam") => e.View().Targets.Single(t => t.Name == app).Limit;
+    void NextDay() { clock.Go(TimeSpan.FromHours(24)); e.Tick(); }
+
+    [Fact]
+    public void Raising_or_removing_a_limit_starts_tomorrow()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 30); clock.Go(TimeSpan.FromMinutes(11)); e.Tick();
+        Assert.Equal("later", Do("limit", "Steam", minutes: 60).Text);
+        Assert.Equal(30, Limit());
+        NextDay();
+        Assert.Equal(60, Limit()); Assert.Empty(e.View().Later!);
+        Assert.Equal("later", Do("remove", "Steam").Text); Assert.Single(e.View().Targets);
+        NextDay(); Assert.Empty(e.View().Targets);
+    }
+
+    [Fact]
+    public void A_change_for_tomorrow_can_be_cancelled_or_replaced_by_a_tighter_one()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 30); clock.Go(TimeSpan.FromMinutes(11));
+        Do("limit", "Steam", minutes: 60); Assert.True(Do("later-cancel", "steam").Ok); Assert.Empty(e.View().Later!);
+        Do("remove", "Steam"); Do("limit", "Steam", minutes: 60); Assert.Equal("limit", Assert.Single(e.View().Later!).Kind); // the last word counts
+        Assert.Null(Do("limit", "Steam", minutes: 15).Text);
+        NextDay(); Assert.Equal(15, Limit());
+        Assert.Equal("missing", Do("later-cancel", "Steam").Error);
+    }
+
+    [Fact]
+    public void A_slip_can_be_undone_at_once_but_not_beyond_what_it_was()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 60);
+        Assert.Null(Do("limit", "Steam", minutes: 90).Text); // just set up
+        clock.Go(TimeSpan.FromMinutes(11));
+        Do("limit", "Steam", minutes: 45);
+        Assert.Equal("later", Do("limit", "Steam", minutes: 120).Text);
+        Assert.Null(Do("limit", "Steam", minutes: 90).Text); Assert.Equal(90, Limit()); Assert.Empty(e.View().Later!);
+    }
+
+    [Fact]
+    public void Strict_mode_cannot_be_turned_off_to_raise_a_limit_today()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 30); clock.Go(TimeSpan.FromMinutes(11));
+        Assert.Equal("later", Do("options", options: new(Strict: false, Focus: 40)).Text);
+        Assert.True(e.View().Options is { Strict: true, Focus: 40 });
+        Do("options", options: e.View().Options with { Focus = 60 });
+        Assert.Equal("later", Do("limit", "Steam", minutes: 60).Text);
+        NextDay();
+        Assert.True(e.View().Options is { Strict: false, Focus: 60 }); Assert.Equal(60, Limit());
+        Assert.Null(Do("limit", "Steam", minutes: 90).Text); // without strict mode nothing waits
+    }
+
+    [Fact]
+    public void Moving_the_date_neither_empties_the_counter_nor_brings_tomorrow()
+    {
+        Serve(); Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 15); Use("Steam", TimeSpan.FromMinutes(15));
+        clock.Wall += TimeSpan.FromDays(1); Use("Steam", TimeSpan.FromSeconds(5));
+        Assert.Equal(["Steam"], e.Wanted().Apps);
+        clock.Wall -= TimeSpan.FromDays(1); Use("Steam", TimeSpan.FromSeconds(5));
+        Assert.InRange(e.View().Used!["Steam"], 900, 920);
+        clock.Wall += TimeSpan.FromDays(1); e.Tick(); e.Flush(); Serve();
+        Assert.Equal(["Steam"], e.Wanted().Apps);
+        NextDay(); Assert.Empty(e.Wanted().Apps); // the real tomorrow does come
+    }
+
+    [Fact]
+    public void Restarting_the_service_after_moving_the_clock_does_not_end_a_lock()
+    {
+        Serve(); Do("add", "x.com"); Do("start", minutes: 50); e.Flush();
+        clock.Go(TimeSpan.FromMinutes(1)); clock.Wall += TimeSpan.FromHours(5); Serve();
+        Assert.Equal(49 * 60, e.View().RemainingSeconds);
+    }
+
+    [Theory]
+    [InlineData(5, 0)] // moved forward and left there
+    [InlineData(5, -5)] // moved forward, put right while off
+    [InlineData(-5, 0)]
+    [InlineData(-5, 5)] // moved back, put right while off
+    public void After_a_real_restart_only_the_time_that_passed_counts(int moved, int back)
+    {
+        Serve(); Do("add", "x.com"); Do("start", minutes: 50);
+        clock.Wall += TimeSpan.FromHours(moved); e.Tick(); e.Flush();
+        clock.Go(TimeSpan.FromMinutes(20)); clock.Wall += TimeSpan.FromHours(back); clock.Boot = "second"; Serve();
+        Assert.Equal(30 * 60, e.View().RemainingSeconds);
+    }
+
+    [Fact]
+    public void A_right_clock_is_accepted_when_nothing_depends_on_it()
+    {
+        Serve(); Do("add", "x.com"); clock.Wall = new(2027, 1, 9, 23, 30, 0, TimeSpan.Zero);
+        Do("week", hours: [6 * 24 + 23]);
+        Assert.True(e.View().Locked);
+    }
+
+    [Fact]
+    public void A_new_time_zone_counts_from_the_next_day()
+    {
+        Serve(); Do("add", "x.com"); Do("week", hours: [9, 24 + 9]); Assert.True(e.View().Locked);
+        clock.Zone = TimeZoneInfo.CreateCustomTimeZone("far", TimeSpan.FromHours(13), "far", "far");
+        e.Tick(); Assert.True(e.View().Locked);
+        Serve(); Assert.True(e.View().Locked); // nor does a restart help
+        clock.Go(TimeSpan.FromHours(2)); e.Tick(); Assert.False(e.View().Locked); // 11:30 by the old zone
+        clock.Go(TimeSpan.FromHours(9)); e.Tick(); // 20:30 by the old one, Monday 09:30 by the new one
+        Assert.False(e.View().Locked);
+        clock.Go(TimeSpan.FromHours(4)); e.Tick(); // the old day ended
+        Assert.Equal(new DateTime(2027, 1, 10, 9, 0, 0), e.View().NextStart);
+    }
+
+    [Fact]
+    public void Only_our_window_is_believed_about_the_app_in_front()
+    {
+        Do("add", "Steam.exe"); Do("limit", "Steam", minutes: 60);
+        for (var i = 0; i < 20; i++) { e.Handle(new("state", Front: 99), new(Window: false, Admin: true)); Use("Steam", TimeSpan.FromSeconds(1)); }
+        Assert.Equal(20, e.View().Used!["Steam"]);
+    }
+
+    [Fact]
+    public void The_first_password_needs_an_administrator()
+    {
+        Assert.Equal("admin-needed", e.Handle(new("password", "stolen-1"), new(true, false)).Error);
+        Assert.True(e.Handle(new("password", "mine-1"), new(true, true)).Ok);
+        Assert.Equal("password-needed", e.Handle(new("password", "stolen-1"), new(true, false)).Error);
+    }
+
+    [Fact]
+    public void A_full_disk_does_not_end_a_lock()
+    {
+        var full = new FullDisk(); e = new(full, clock); Do("add", "x.com");
+        full.Full = true; Assert.True(Do("start", minutes: 50).Ok);
+        Run(TimeSpan.FromSeconds(20)); Assert.True(Shut); Assert.Equal("save", e.View().Problem);
+        full.Full = false; Run(TimeSpan.FromSeconds(16)); Assert.Null(e.View().Problem);
+    }
+    sealed class FullDisk : IStateStore
+    {
+        public bool Full;
+        public LockerState Load() => new();
+        public void Save(LockerState s) { if (Full) throw new IOException(); }
+    }
+
+    [Fact]
+    public void Sites_are_blocked_in_the_browser_when_the_hosts_file_cannot_be_written()
+    {
+        Do("add", "x.com"); e.Problem = "hosts"; Assert.Empty(e.Wanted().BrowserSites);
+        Do("start", minutes: 10); Assert.NotEmpty(e.Wanted().BrowserSites);
+        e.Problem = null; Assert.NotEmpty(e.Wanted().BrowserSites); // until this lock ends
+        Run(TimeSpan.FromMinutes(10)); Do("start", minutes: 10); Assert.Empty(e.Wanted().BrowserSites);
+    }
 }

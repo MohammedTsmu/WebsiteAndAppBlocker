@@ -20,13 +20,40 @@ function Check($name, [scriptblock]$test, $seconds = 0) {
     if ($ok) { Say "PASS $name" } else { $script:failed++; Say "FAIL $name $why" }
 }
 function Send($request) {
+    # Ready before connecting: the service hangs up on a program that says nothing for two seconds.
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress -Depth 5) + "`n")
     $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'WebsiteAndAppBlocker.v2', 'InOut'
     try {
         $pipe.Connect(5000)
-        $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Compress -Depth 5) + "`n")
         $pipe.Write($bytes, 0, $bytes.Length); $pipe.Flush()
         (New-Object IO.StreamReader $pipe, ([Text.Encoding]::UTF8)).ReadLine() | ConvertFrom-Json
     } finally { $pipe.Dispose() }
+}
+# The service must keep its own identity after answering people: it saves, and it logs no trouble with its pipe.
+function Check-Service($since) {
+    Check 'the service saves its state' { (Get-Item 'C:\ProgramData\WebsiteAndAppBlocker\state.json').LastWriteTime -gt $since -and (Send @{command = 'state'}).state.problem -ne 'save' } 15
+    $errors = @(Get-WinEvent -FilterHashtable @{LogName = 'Application'; Level = 1, 2} -ErrorAction SilentlyContinue | Where-Object { $_.TimeCreated -gt $since -and "$($_.ProviderName) $($_.Message)" -match 'Locker' })
+    $errors | Select-Object -First 3 | ForEach-Object { Say "  $($_.Message -replace '\s+', ' ' -replace '^(.{300}).*', '$1')" }
+    Check "the service logs no errors ($($errors.Count))" { $errors.Count -eq 0 }
+}
+# A strict lock rightly refuses to be uninstalled, so tests open it first.
+function Uninstall { Start-Process "$env:ProgramFiles\Website and App Blocker\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait; Start-Sleep 2 }
+function Installed { [bool](Get-Service WebsiteAndAppBlocker -ErrorAction SilentlyContinue) }
+# Moves time along without waiting for it: only possible with the service stopped, as an administrator.
+function Edit-State([scriptblock]$change) {
+    $file = 'C:\ProgramData\WebsiteAndAppBlocker\state.json'
+    Stop-Service WebsiteAndAppBlocker
+    $s = Get-Content $file -Raw -Encoding utf8 | ConvertFrom-Json
+    & $change $s
+    [IO.File]::WriteAllText($file, ($s | ConvertTo-Json -Depth 6 -Compress))
+    Start-Service WebsiteAndAppBlocker; Start-Sleep 1
+}
+# Tests start clean, also after one that stopped half way through a lock.
+function Clear-Program {
+    Get-Process Locker.App -ErrorAction SilentlyContinue | Stop-Process -Force
+    # Without the service it can always be removed, whatever an earlier test left in the saved state.
+    if (Installed) { Stop-Service WebsiteAndAppBlocker -Force -ErrorAction SilentlyContinue; Uninstall }
+    if (Installed) { throw 'an earlier copy could not be removed' }
 }
 function Shot($name) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -36,7 +63,7 @@ function Shot($name) {
     $image.Save("$out\$name.png")
 }
 function Address($name) { try { [Net.Dns]::GetHostAddresses($name).IPAddressToString | Where-Object { $_ -notin '0.0.0.0', '::' } | Select-Object -First 1 } catch {} }
-function Text { [IO.File]::ReadAllText($hosts) }
+function Text { for ($i = 0; ; $i++) { try { return [IO.File]::ReadAllText($hosts) } catch { if ($i -eq 10) { throw }; Start-Sleep -Milliseconds 100 } } } # the service may be writing it
 
 # ---- Browsers and a stand-in for a VPN ----
 Add-Type @'

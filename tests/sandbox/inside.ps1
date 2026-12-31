@@ -2,11 +2,14 @@
 $ErrorActionPreference = 'Continue'
 try { . "$PSScriptRoot\common.ps1" } catch { throw }
 
+function Own { ('my-own-server', 'my-own-local' | ForEach-Object { $n = $_; try { "$([Net.Dns]::GetHostAddresses($n))" } catch { "$($_.Exception.InnerException.Message)" } }) -join ' | ' }
 try {
     # Start clean, even in a sandbox that was used before.
+    Clear-Program
     Remove-Item "$env:LOCALAPPDATA\WebsiteAndAppBlocker" -Recurse -Force -ErrorAction SilentlyContinue
     # A person's own line and a line version 1 left behind.
-    [IO.File]::AppendAllText($hosts, "`r`n10.1.2.3 my-own-server`r`n127.0.0.1 old-v1-site.com # Blocked by WebsiteAndAppBlocker`r`n")
+    [IO.File]::AppendAllText($hosts, "`r`n10.1.2.3 my-own-server`r`n127.0.0.5 my-own-local`r`n127.0.0.1 old-v1-site.com # Blocked by WebsiteAndAppBlocker`r`n")
+    Start-Sleep 2; $ownBefore = Own; Say "  own names before the program: $ownBefore"
     $setup = (Get-ChildItem $PSScriptRoot\*-setup.exe | Select-Object -First 1).FullName
     $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$out\setup.log" -PassThru -Wait
     Check "installer finishes (exit $($p.ExitCode))" { $p.ExitCode -eq 0 }
@@ -31,6 +34,7 @@ try {
     $game = Start-Process C:\testgame.exe '-t 127.0.0.1' -PassThru -WindowStyle Hidden
     Check 'nothing is blocked before the lock' { (Text) -notmatch 'example\.com' }
 
+    $began = Get-Date
     # The schedule locks by itself. With waiting turned off, the sentence opens it at once.
     Check 'online the site resolves before the lock (skipped offline)' { (Address example.com) -or -not (Address github.com) }
     $slot = [int](Get-Date).DayOfWeek * 24 + (Get-Date).Hour
@@ -47,7 +51,10 @@ try {
     Check 'site is in the hosts file' { (Text) -match '0\.0\.0\.0 example\.com' -and (Text) -match '0\.0\.0\.0 www\.example\.com' } 5
     # Windows answers "no address" or 0.0.0.0 for a blocked name. Either way nothing can connect to it.
     Check 'Windows finds no address for the site' { -not (Address example.com) } 5
-    Check 'other names still resolve' { (Address my-own-server) -eq '10.1.2.3' }
+    # Without a network Windows may not answer for a name from the hosts file at all, so compare with the answer before the program came.
+    Check "other names resolve as before ('$ownBefore')" { $script:own = Own; $script:own -eq $ownBefore } 5
+    Check 'an own local name resolves' { $script:own -match '127\.0\.0\.5' }
+    Say "  now '$script:own', line in the file: $((Text) -match 'my-own-server')"
     Check 'open app gets time to save' { -not $game.HasExited }
     Check 'strict mode refuses removal' { (Send @{command = 'remove'; text = 'example.com'}).error -eq 'strict' }
     Check 'hosts file repairs itself after tampering' { if (-not $script:cut) { $script:cut = $true; [IO.File]::WriteAllText($hosts, "10.1.2.3 my-own-server`r`n") }; (Text) -match '0\.0\.0\.0 example\.com' } 12
@@ -72,12 +79,18 @@ try {
     $null = $plain.Handle; [void]$plain.WaitForExit(30000)
     Check "ordinary user cannot stop, edit, or read it (exit $($plain.ExitCode))" { $plain.ExitCode -eq 3 -and (Get-Service WebsiteAndAppBlocker).Status -eq 'Running' }
 
+    Check-Service $began
+
     # Installing again over a running lock must keep everything.
     $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
     Check 'update keeps the list and the lock' { $s = (Send @{command = 'state'}).state; $s.locked -and $s.targets.Count -eq 2 } 15
 
-    $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
-    Check 'uninstall removes every block, even during a lock' { (Text) -notmatch 'example\.com|managed block' } 20
+    [void](Send @{command = 'resume'}) # the break from before would leave the sites open
+    Uninstall
+    Check 'a strict lock is not uninstalled' { (Installed) -and (Send @{command = 'state'}).state.locked }
+    Check 'and the sites stay blocked' { (Text) -match 'example\.com' } 5
+    Check 'without the service the program can always be removed' { if (-not (Installed)) { throw 'it was gone already' }; Stop-Service WebsiteAndAppBlocker; Uninstall; -not (Installed) }
+    Check 'uninstall removes every block' { (Text) -notmatch 'example\.com|managed block' } 20
     Check 'uninstall keeps own hosts lines' { (Text) -match '10\.1\.2\.3 my-own-server' }
     Check 'uninstall removes the service' { -not (Get-Service WebsiteAndAppBlocker -ErrorAction SilentlyContinue) } 10
     Check 'uninstall removes files and data' { -not (Test-Path $app) -and -not (Test-Path C:\ProgramData\WebsiteAndAppBlocker) } 15

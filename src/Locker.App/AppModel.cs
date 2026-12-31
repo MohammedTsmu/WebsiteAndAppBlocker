@@ -51,13 +51,19 @@ sealed class Row(AppModel model, Target target, int number, bool fresh) : Observ
     public double UsedShare => Limited ? (double)Used / (target.Limit * 60) : 0;
     public string UsedText => Spent ? Texts.Get("st_spent") : Texts.Get("used_of", Short(Used / 60), Short(target.Limit));
     public bool CanLess => Limited;
-    public bool CanMore => target.Limit < Steps[^1];
+    public bool CanMore => Next < Steps[^1];
+    // What it becomes tomorrow, while that is waiting.
+    Change? Later => model.State.Later?.FirstOrDefault(c => c.Name is not null && c.Name.Equals(Name, StringComparison.OrdinalIgnoreCase));
+    int Next => Later is { Kind: "limit" } c ? c.Limit == 0 ? Steps[^1] : c.Limit : target.Limit;
+    public bool Waits => Later is not null;
+    public string LaterText => Later is not { } c ? "" : Texts.Get("later_cancel", c.Kind == "remove" ? Texts.Get("later_removed") : c.Limit == 0 ? Texts.Get("no_limit") : Short(c.Limit));
+    public ICommand KeepNow => field ??= new Command(_ => model.Run(new("later-cancel", Name)));
     public string LessName => Texts.Get("limit_less", Name);
     public string MoreName => Texts.Get("limit_more", Name);
     public string LockName => Texts.Get("lock_of", Name);
     public string RemoveName => Texts.Get("remove_of", Name);
-    public ICommand Less => field ??= new Command(_ => model.Run(new("limit", Name, Minutes: Steps.LastOrDefault(s => s < target.Limit))));
-    public ICommand More => field ??= new Command(_ => model.Run(new("limit", Name, Minutes: Steps.FirstOrDefault(s => s > target.Limit, Steps[^1]))));
+    public ICommand Less => field ??= new Command(_ => model.Run(new("limit", Name, Minutes: Steps.LastOrDefault(s => s < Next))));
+    public ICommand More => field ??= new Command(_ => model.Run(new("limit", Name, Minutes: Steps.FirstOrDefault(s => s > Next, Steps[^1]))));
 
     // ---- Door ----
     bool Held => model.Blocking && target.Enabled;
@@ -81,11 +87,12 @@ sealed class SettingRow : Observable
     readonly (int Least, int Most, int Step) range;
     readonly Func<int> number;
     readonly Func<bool> on;
+    readonly Func<bool>? later;
 
     public bool IsNumber { get; }
     public bool IsSwitch => !IsNumber;
     public string Name => Texts.Get("set_" + name);
-    public string Why => Texts.Get($"set_{name}_why", range.Least, range.Most);
+    public string Why => later?.Invoke() == true ? Texts.Get($"set_{name}_later") : Texts.Get($"set_{name}_why", range.Least, range.Most);
     public string Value => value();
     public bool On => on();
     public bool CanLess => IsNumber && number() > range.Least;
@@ -104,8 +111,9 @@ sealed class SettingRow : Observable
         More = new Command(_ => set(Math.Min(range.Most, get() + range.Step)));
     }
 
-    public SettingRow(string name, Func<bool> get, Func<bool, Task> set)
+    public SettingRow(string name, Func<bool> get, Func<bool, Task> set, Func<bool>? later = null)
     {
+        this.later = later;
         (this.name, number, on, value) = (name, () => 0, get, () => "");
         Flip = new Command(async _ => { await set(!get()); ChangedAll(); });
     }
@@ -245,12 +253,14 @@ sealed class AppModel(IBackend backend) : Observable
     public SettingGroup[] SettingGroups => field ??=
     [
         new("set_time", [N("focus", o => o.Focus, (o, v) => o with { Focus = v }), N("rest", o => o.Rest, (o, v) => o with { Rest = v }), N("rounds", o => o.Rounds, (o, v) => o with { Rounds = v }, minutes: false)]),
-        new("set_power", [B("strict", o => o.Strict, (o, v) => o with { Strict = v }), N("wait", o => o.WaitMinutes, (o, v) => o with { WaitMinutes = v }), N("break", o => o.BreakMinutes, (o, v) => o with { BreakMinutes = v })]),
+        new("set_power", [new("strict", () => State.Options.Strict, v => StrictLater ? Run(new("later-cancel", "options")) : Change(State.Options with { Strict = v }), () => StrictLater), N("wait", o => o.WaitMinutes, (o, v) => o with { WaitMinutes = v }), N("break", o => o.BreakMinutes, (o, v) => o with { BreakMinutes = v })]),
         new("set_vpn", [B("browser", o => o.Browser, (o, v) => o with { Browser = v }), B("kill", o => o.CloseVpn, (o, v) => o with { CloseVpn = v }), B("warn", o => o.WarnVpn, (o, v) => o with { WarnVpn = v })]),
         new("set_notes", [N("soon", o => o.SoonMinutes, (o, v) => o with { SoonMinutes = v }), B("near", o => o.NearLimit, (o, v) => o with { NearLimit = v }), new("motion", () => Views.Motion.Wanted, v => { UseMotion(v); return Task.CompletedTask; })]),
     ];
     SettingRow N(string name, Func<Options, int> get, Func<Options, int, Options> set, bool minutes = true) => new(name, () => get(State.Options), v => Change(set(State.Options, v)), minutes);
     SettingRow B(string name, Func<Options, bool> get, Func<Options, bool, Options> set) => new(name, () => get(State.Options), v => Change(set(State.Options, v)));
+
+    bool StrictLater => State.Later?.Any(c => c.Kind == "options") == true;
 
     async Task Change(Options next)
     {
@@ -280,7 +290,8 @@ sealed class AppModel(IBackend backend) : Observable
     });
 
     public string About => Texts.Get("about", typeof(AppModel).Assembly.GetName().Version!.ToString(3));
-    public bool HostsProblem => State.Problem == "hosts";
+    public bool HasProblem => State.Problem is not null;
+    public string ProblemText => State.Problem is null ? "" : Texts.Get("warn_" + State.Problem);
 
     // ---- Commands ----
     public ICommand Go => field ??= new Command(p => { Screen = (string)p!; return Task.CompletedTask; });
@@ -324,7 +335,7 @@ sealed class AppModel(IBackend backend) : Observable
             if (r.Error is not ("password-needed" or "password-wrong" or "throttled")) (password, passwordUntil) = (typed, DateTime.UtcNow.AddMinutes(5));
         }
         if (request.Command.StartsWith("password")) password = null;
-        if (!quiet) Message = r.Ok ? "" : r.Error is "password-needed" ? "" : Texts.Error(r.Error);
+        if (!quiet) Message = r.Ok ? r.Text == "later" ? Texts.Get("later_set") : "" : r.Error is "password-needed" ? "" : Texts.Error(r.Error);
         Take(r.State);
         if (!quiet && !r.Ok && Message != "") Refused?.Invoke();
         return r;

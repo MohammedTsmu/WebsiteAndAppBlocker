@@ -38,7 +38,12 @@ public sealed class FileStore(string folder) : IStateStore
 
     static LockerState? Read(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<LockerState>(File.ReadAllBytes(path), Json.Options) : null; }
-        catch (JsonException) { return null; }
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return File.Exists(path) ? JsonSerializer.Deserialize<LockerState>(File.ReadAllBytes(path), Json.Options) : null; }
+            catch (JsonException) { return null; }
+            catch (IOException) when (attempt < 10) { Thread.Sleep(200); }
+            catch (IOException) { return null; } // the other copy is better than no protection
+        }
     }
 }

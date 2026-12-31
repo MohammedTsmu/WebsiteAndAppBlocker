@@ -22,7 +22,7 @@ sealed class ServiceBackend : IBackend
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await using var pipe = new NamedPipeClientStream(".", Product.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Anonymous);
+            await using var pipe = new NamedPipeClientStream(".", Product.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
             await pipe.ConnectAsync(1500, limit.Token);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json.Options) + "\n"), limit.Token);
             using var reader = new StreamReader(pipe, Encoding.UTF8);

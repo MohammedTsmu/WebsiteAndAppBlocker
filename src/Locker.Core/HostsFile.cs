@@ -6,13 +6,30 @@ namespace Locker.Core;
 /// Owns one marked block inside the hosts file and never touches any other line.
 /// Latin-1 maps every byte to one character and back, so foreign text survives whatever its encoding.
 /// </summary>
-public sealed class HostsFile(string path, string? backupPath = null)
+public sealed class HostsFile(string path, string? backupPath = null) : IDisposable
 {
     const string Begin = "# >>> Website and App Blocker - managed block, do not edit";
     const string End = "# <<< Website and App Blocker";
     const string LegacyMark = "# Blocked by WebsiteAndAppBlocker"; // version 1.x left these behind
 
     static readonly Encoding Bytes = Encoding.Latin1;
+    FileStream? hold;
+    public void Dispose() => hold?.Dispose();
+
+    /// <summary>
+    /// Keeps the file open for reading. Everyone can still read and administrators can still edit it,
+    /// but Windows then refuses anyone who wants it for themselves alone, which would keep us from writing.
+    /// </summary>
+    public void Hold()
+    {
+        try
+        {
+            var next = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+            hold?.Dispose(); // only now, so there is no moment without one. The file may have been replaced.
+            hold = next;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>Makes the file match the wanted domains. Returns true when something was written.</summary>
     public bool Apply(IEnumerable<string> domains)

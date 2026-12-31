@@ -18,7 +18,7 @@ Put distracting websites and apps in a locker while you study or work. Free, ope
 - **Time to save**: an open app gets 30 seconds before it closes.
 - **Early unlock without puzzles**: ask, wait (ten minutes, or your own choice up to 30), then type a sentence that stays on screen.
 - **One short break** in a single lock.
-- **Strict mode**: during a lock you can tighten the rules, but not loosen them.
+- **Strict mode**: during a lock you can tighten the rules, but not loosen them. Raising a daily limit, or removing an app that has one, starts tomorrow.
 - **Stands up to a VPN or proxy** in Chrome and Edge, if you turn on blocking inside the browser.
 - **Settings for all of it**, each with sensible bounds.
 - **Optional password** with a recovery code.
@@ -37,6 +37,8 @@ Put distracting websites and apps in a locker while you study or work. Free, ope
 
 The setup file is not signed with a paid certificate, so Windows SmartScreen may show a warning. Compare the file's SHA-256 with the one on the release page.
 
+Some Windows 11 computers have Smart App Control turned on. It can block unsigned programs, sometimes only after they were installed. If it blocks this one, the blocker will not work reliably on that computer until the program is signed. Turning off a Windows protection for it is not worth it.
+
 If version 1 is installed, setup offers to remove it and keeps your lists.
 
 ## Good to know
@@ -47,7 +49,11 @@ If version 1 is installed, setup offers to remove it and keeps your lists.
 - When two rules meet, the stricter one wins: a scheduled hour outranks a rest, and a used-up daily limit outranks both.
 - Daily limits count the app you are using. If you close the program's window from the tray, they count all the time the app is open.
 - Blocking a browser as an app blocks everything in it.
-- Someone with administrator rights can always uninstall the program. It helps you keep a promise to yourself. It is not a parental control system.
+- In strict mode the program cannot be uninstalled during a lock. Open the lock first: wait, then type the sentence. If the blocking service is not running, uninstalling always works, so you are never stuck.
+- Someone with administrator rights can still get around everything. The program helps you keep a promise to yourself. It is not a parental control system.
+- What it does not stop: a renamed program without any version details, Firefox and Brave with their own DNS or a VPN, and Windows safe mode.
+- Moving the clock or the time zone does not end a lock or empty a daily limit. A new time zone counts from the next day. An administrator who stops the service, moves the clock and restarts the computer can still shorten a lock.
+- The first password needs a Windows administrator, so another user of the computer cannot lock you out of the settings.
 - If a website stays blocked after a lock ends, open **Settings** and choose **Repair connection**.
 
 ## Build
@@ -107,6 +113,10 @@ dotnet run --project src/Locker.App -- --demo
 
 إذا التقت قاعدتان فازت الأشد: ساعة الجدول أقوى من الراحة، والحد اليومي المنتهي أقوى منهما.
 
+في الوضع الصارم لا يُزال البرنامج أثناء القفل: افتح القفل أولًا بالانتظار ثم الجملة. وإذا كانت خدمة الحجب متوقفة فالإزالة ممكنة دائمًا، فلا يعلق أحد. من يملك صلاحية المسؤول يستطيع تجاوز كل شيء، فالبرنامج يعينك على وعد لنفسك وليس رقابة أبوية.
+
 حمّل ملف التثبيت من [صفحة الإصدارات](https://github.com/MohammedTsmu/WebsiteAndAppBlocker/releases) وشغّله.
+
+الملف غير موقّع بشهادة مدفوعة، فقد يعرض Windows SmartScreen تحذيرًا. قارن بصمة SHA-256 بالمكتوبة في صفحة الإصدار. وفي بعض أجهزة Windows 11 تعمل حماية Smart App Control، وقد تمنع البرامج غير الموقّعة ولو بعد تثبيتها. إن منعت هذا البرنامج فلن يعمل بثبات على ذلك الجهاز إلى أن يُوقّع، ولا ننصح بإيقاف حماية ويندوز لأجله.
 
 </div>

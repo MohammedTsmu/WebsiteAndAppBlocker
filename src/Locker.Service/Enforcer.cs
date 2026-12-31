@@ -17,6 +17,15 @@ sealed class Enforcer(Engine engine, IAppHost apps, TimeProvider time, ILogger<E
         var sinceCheck = 0;
         do
         {
+            try { Step(); }
+            // Whatever goes wrong, a blocker that stops would open everything.
+            catch (Exception e) { log.LogError(e, "One round failed"); }
+        }
+        while (await Wait(timer, stop));
+        engine.Flush();
+
+        void Step()
+        {
             var wanted = engine.Wanted();
             try
             {
@@ -26,6 +35,8 @@ sealed class Enforcer(Engine engine, IAppHost apps, TimeProvider time, ILogger<E
                 var key = string.Join('|', domains);
                 if (key != last || ++sinceCheck >= 5) // re-check now and then, in case the file was edited
                 {
+                    TimeZoneInfo.ClearCachedData(); // otherwise a new time zone is never seen
+                    hosts.Hold();
                     if (hosts.Apply(domains)) Native.DnsFlushResolverCache();
                     (last, sinceCheck, engine.Problem) = (key, 0, null);
                 }
@@ -39,8 +50,6 @@ sealed class Enforcer(Engine engine, IAppHost apps, TimeProvider time, ILogger<E
             var (attempts, running) = guard.Sweep(wanted.Apps, wanted.Watched, wanted.VpnApps);
             engine.Tick(attempts, running);
         }
-        while (await Wait(timer, stop));
-        engine.Flush();
     }
 
     void ApplyPolicy(IReadOnlyList<string> sites)

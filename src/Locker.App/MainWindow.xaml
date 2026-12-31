@@ -25,7 +25,7 @@
         <StackPanel><TextBlock Style="{StaticResource Sub}" Text="{DynamicResource off_title}" /><TextBlock Text="{DynamicResource off_body}" /></StackPanel>
       </DockPanel>
     </Border>
-    <Border DockPanel.Dock="Top" Background="{StaticResource Tag}" Padding="24,10" Visibility="{Binding HostsProblem, Converter={StaticResource Vis}}"><TextBlock Style="{StaticResource Para}" Text="{DynamicResource warn_hosts}" /></Border>
+    <Border DockPanel.Dock="Top" Background="{StaticResource Tag}" Padding="24,10" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"><TextBlock Style="{StaticResource Para}" Text="{Binding ProblemText}" /></Border>
     <Grid x:Name="Screens">
       <!-- Now -->
       <Grid Visibility="{Binding IsNow, Converter={StaticResource Vis}}">
@@ -182,10 +182,13 @@
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" />
                     <TextBlock Grid.Column="1" Text="{Binding Kind}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" Text="{DynamicResource site_only}" FontSize="14" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Visibility="{Binding IsSite, Converter={StaticResource Vis}}" />
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsApp, Converter={StaticResource Vis}}">
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Visibility="{Binding IsApp, Converter={StaticResource Vis}}">
+                      <StackPanel Orientation="Horizontal">
                       <Button Style="{StaticResource Step}" Content="−" Command="{Binding Less}" IsEnabled="{Binding CanLess}" AutomationProperties.Name="{Binding LessName}" />
                       <TextBlock Text="{Binding Limit}" Width="82" TextAlignment="Center" FontWeight="SemiBold" VerticalAlignment="Center" />
                       <Button Style="{StaticResource Step}" Content="+" Command="{Binding More}" IsEnabled="{Binding CanMore}" AutomationProperties.Name="{Binding MoreName}" />
+                      </StackPanel>
+                      <TextBlock FontSize="14" Margin="0,2,0,4" HorizontalAlignment="Left" Visibility="{Binding Waits, Converter={StaticResource Vis}}"><Hyperlink Command="{Binding KeepNow}" Foreground="{StaticResource DoorEdge}"><Run Text="{Binding LaterText, Mode=OneWay}" /></Hyperlink></TextBlock>
                     </StackPanel>
                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="{Binding Limited, Converter={StaticResource Vis}}">
                       <TextBlock Text="{Binding UsedText}" FontSize="14" /><v:Bar Height="8" Track="{StaticResource Line}" Share="{Binding UsedShare}" />

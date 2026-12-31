@@ -137,6 +137,12 @@ partial class MainWindow : Window
     {
         if (PasswordDialog.AskNew(this) is not { } typed) return;
         var r = await model.Run(new("password", typed));
+        if (r.Error == "admin-needed") // Windows asks an administrator, and the question is repeated in their name
+        {
+            if (await Elevated(Environment.ProcessPath!, "--password", ProcessWindowStyle.Normal)) model.Message = "";
+            await model.Refresh();
+            return;
+        }
         if (r is { Ok: true, Text: { } code }) PasswordDialog.ShowCode(this, code);
     }
     async void DropPassword(object s, RoutedEventArgs e) => await model.Run(new("password-remove"));
@@ -152,11 +158,11 @@ partial class MainWindow : Window
         await model.Refresh();
     }
 
-    static async Task<bool> Elevated(string file, string arguments)
+    static async Task<bool> Elevated(string file, string arguments, ProcessWindowStyle look = ProcessWindowStyle.Hidden)
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+            using var p = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = true, Verb = "runas", WindowStyle = look });
             if (p is null) return false;
             await p.WaitForExitAsync();
             return p.ExitCode == 0;

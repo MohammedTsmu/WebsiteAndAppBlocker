@@ -7,6 +7,8 @@ public interface IAppHost
     /// <summary>Only processes whose name could matter need full details.</summary>
     IEnumerable<RunningApp> List();
     bool Close(RunningApp app);
+    /// <summary>True when Windows itself put the file there. A copy made by a person is not.</summary>
+    bool BelongsToWindows(string path);
 }
 
 /// <summary>Decides which running programs to close. Never touches Windows or background services.</summary>
@@ -50,9 +52,11 @@ public sealed class AppGuard(IAppHost host, TimeProvider time, string windowsFol
 
     string? Match(RunningApp app, HashSet<string> names)
     {
-        if (app.SessionId == 0 || app.Path is null || Names.IsProtectedApp(app.Name)) return null;
-        if (app.Path.StartsWith(windowsFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return null;
-        return names.Contains(app.Name) ? app.Name
-            : app.OriginalName is not null && names.Contains(app.OriginalName) ? app.OriginalName : null;
+        if (app.SessionId == 0 || app.Path is null) return null;
+        var name = names.Contains(app.Name) ? app.Name : app.OriginalName is not null && names.Contains(app.OriginalName) ? app.OriginalName : null;
+        if (name is null) return null;
+        // Where a program lives says whether it is part of Windows. Its name does not: anyone can rename a game to explorer.
+        var inside = app.Path.StartsWith(windowsFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        return inside && host.BelongsToWindows(app.Path) ? null : name;
     }
 }

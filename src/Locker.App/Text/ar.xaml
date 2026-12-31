@@ -194,4 +194,10 @@
   <s:String x:Key="err_break-rounds">راحاتك محددة في الدورات.</s:String>
   <s:String x:Key="err_break-off">الاستراحة متوقفة في الإعدادات.</s:String>
   <s:String x:Key="err_limit-spent">انتهى حد اليوم، والوضع الصارم يثبّته حتى منتصف الليل.</s:String>
+  <s:String x:Key="later_set">حُفظ. يبدأ غدًا، ويبقى حد اليوم كما هو.</s:String>
+  <s:String x:Key="later_cancel">غدًا: {0} · إلغاء</s:String>
+  <s:String x:Key="later_removed">يُحذف</s:String>
+  <s:String x:Key="set_strict_later">يتوقف غدًا. اضغط المفتاح لإلغاء ذلك</s:String>
+  <s:String x:Key="warn_save">تعذّر الحفظ، ربما لأن القرص ممتلئ. يستمر القفل، ونعيد المحاولة.</s:String>
+  <s:String x:Key="err_admin-needed">أول كلمة مرور يضعها مسؤول الجهاز.</s:String>
 </ResourceDictionary>

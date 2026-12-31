@@ -4,6 +4,7 @@ function Installed1 { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Current
 
 try {
     # Start clean, even in a sandbox that was used before.
+    Clear-Program
     Remove-Item "$env:LOCALAPPDATA\WebsiteAndAppBlocker" -Recurse -Force -ErrorAction SilentlyContinue
     [IO.File]::WriteAllText($hosts, "10.1.2.3 my-own-server`r`n")
 
@@ -46,9 +47,11 @@ try {
     Check 'Windows itself and nonsense are left out' { -not ($names -match 'explorer|not a') }
     Check 'nothing is locked until the person asks' { -not (Send @{command = 'state'}).state.locked }
     Start-Sleep 2; Shot 'v2'
+    [void](Send @{command = 'options'; options = @{waitMinutes = 0}})
     Check 'a moved site is blocked in a lock' { [void](Send @{command = 'start'; minutes = 25}); (Text) -match '0\.0\.0\.0 reddit\.com' } 5
 
-    Start-Process "$env:ProgramFiles\Website and App Blocker\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+    [void](Send @{command = 'unlock-ask'}); [void](Send @{command = 'unlock-finish'; text = 'I choose to stop now'})
+    Uninstall
     Check 'uninstall frees everything' { (Text) -notmatch 'reddit|managed block' } 20
 }
 catch { $script:failed++; Say "STOPPED $_ $($_.ScriptStackTrace)" }

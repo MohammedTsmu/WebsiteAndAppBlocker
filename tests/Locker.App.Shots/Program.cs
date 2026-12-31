@@ -26,6 +26,7 @@ var thread = new Thread(() =>
         Shoot(language, "now", new());
         Shoot(language, "running", new(), "start");
         Shoot(language, "list", new());
+        Shoot(language, "tomorrow", new(), "TOMORROW");
         Shoot(language, "week", new());
         Shoot(language, "log", new());
         Shoot(language, "settings", new());
@@ -54,9 +55,10 @@ void Shoot(string language, string name, Skip clock, params string[] steps)
     if (!steps.Contains("LOADING")) model.Refresh().Wait();
     foreach (var s in steps)
         if (s == "+") { clock.By += TimeSpan.FromMinutes(11); model.Refresh().Wait(); }
+        else if (s == "TOMORROW") { model.Run(new("limit", "Discord", Minutes: 90)).Wait(); model.Run(new("remove", "Discord")).Wait(); model.Run(new("limit", "Discord", Minutes: 60)).Wait(); }
         else if (s == "VPN") model.VpnFound = true;
         else if (s is not ("EMPTY" or "SMALL" or "LOADING" or "REFUSED")) model.Run(s == "start" ? new(s, Flag: true) : new(s)).Wait();
-    model.Screen = name switch { "running" or "empty" or "small" or "loading" or "rest" or "vpn" => "now", "refused" => "settings", "waiting" or "ready" => "unlock", _ => name };
+    model.Screen = name switch { "running" or "empty" or "small" or "loading" or "rest" or "vpn" => "now", "refused" => "settings", "tomorrow" => "list", "waiting" or "ready" => "unlock", _ => name };
 
     if (name == "refused") model.SettingGroups[1].Rows[0].Flip!.Execute(null);
 

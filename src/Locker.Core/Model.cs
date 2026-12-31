@@ -78,7 +78,32 @@ public sealed class LockerState
     public SortedDictionary<string, DayStats> Days { get; set; } = [];
     public string? PasswordHash { get; set; }
     public string? RecoveryHash { get; set; }
+    /// <summary>When this was saved, by the trusted clock: the computer's clock minus <see cref="Jump"/>.</summary>
     public DateTime SavedUtc { get; set; }
+    /// <summary>Which start of Windows it was saved in, and how long Windows had been running. Within one start this cannot be faked by moving the clock.</summary>
+    public string? Boot { get; set; }
+    public double SavedUp { get; set; }
+    /// <summary>Seconds the computer's clock was moved while something depended on it.</summary>
+    public double Jump { get; set; }
+    /// <summary>The time zone the schedule follows, and the day on which Windows was seen using another one.</summary>
+    public string? Zone { get; set; }
+    public string? ZoneDay { get; set; }
+    /// <summary>What was asked to become weaker. It starts on the first day after <see cref="Change.Day"/>.</summary>
+    public List<Change> Later { get; set; } = [];
+}
+
+/// <summary>Kind is the command: "limit", "remove" or "options".</summary>
+public sealed record Change(string Kind, string Day, string? Name = null, int Limit = 0, Options? Options = null);
+
+/// <summary>Who sent a command: our own window, and somebody with an administrator account.</summary>
+public sealed record Caller(bool Window, bool Admin);
+
+/// <summary>How long Windows has been running, sleep included, whatever happens to the clock.</summary>
+public interface IUptime
+{
+    /// <summary>Different after every start of Windows.</summary>
+    string Boot { get; }
+    double Seconds { get; }
 }
 
 /// <summary>One command from the window to the service.</summary>
@@ -119,8 +144,10 @@ public sealed record StateView(
     int LengthSeconds = 0,
     int TotalSeconds = 0,
     bool VpnOff = false,
-    IReadOnlyDictionary<string, int>? Used = null);
+    IReadOnlyDictionary<string, int>? Used = null,
+    IReadOnlyList<Change>? Later = null);
 
+/// <summary>Text: a new recovery code, or "later" when the change starts tomorrow.</summary>
 public sealed record Response(bool Ok, string? Error = null, string? Text = null, StateView? State = null);
 
 public static class Json
