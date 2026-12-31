@@ -4,6 +4,7 @@
 # -Test upgrade -Extra <folder with the version 1 msi> tests the move from version 1.
 # -Test update -Extra <folder with the previous version 2 setup> tests an update in the middle of a lock.
 # -Test habits tests the first questions, the pause, the plan, "starts tomorrow" and the review.
+# -Test sounds listens to what the program plays, and to what it must not.
 # -Test features tests rounds, daily limits, and blocking inside the browser.
 param([string]$Test = 'inside', [string]$Extra)
 $ErrorActionPreference = 'Stop'

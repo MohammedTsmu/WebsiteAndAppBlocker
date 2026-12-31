@@ -197,8 +197,8 @@
                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="{Binding Limited, Converter={StaticResource Vis}}">
                       <TextBlock Text="{Binding UsedText}" FontSize="14" /><v:Bar Height="8" Track="{StaticResource Line}" Share="{Binding UsedShare}" />
                     </StackPanel>
-                    <CheckBox Grid.Column="4" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding LockName}" />
-                    <CheckBox Grid.Column="5" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Pause, Mode=OneWay}" Command="{Binding TogglePause}" ToolTip="{DynamicResource pause_what}" AutomationProperties.Name="{Binding PauseName}" Visibility="{Binding IsApp, Converter={StaticResource Vis}}" />
+                    <v:Switch Grid.Column="4" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding LockName}" />
+                    <v:Switch Grid.Column="5" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Pause, Mode=OneWay}" Command="{Binding TogglePause}" ToolTip="{DynamicResource pause_what}" AutomationProperties.Name="{Binding PauseName}" Visibility="{Binding IsApp, Converter={StaticResource Vis}}" />
                     <Button Grid.Column="6" Style="{StaticResource Quiet}" BorderThickness="0" Padding="6,0" Content="{DynamicResource remove}" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}" />
                   </Grid>
                 </Border>
@@ -337,7 +337,7 @@
       <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsSettings, Converter={StaticResource Vis}}">
         <StackPanel Margin="30,18">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource opt_lang}"><RadioButton x:Name="LangAr" Style="{StaticResource Chip}" GroupName="lang" Content="العربية" Click="UseArabic" /><RadioButton x:Name="LangEn" Style="{StaticResource Chip}" Margin="3,0,0,0" GroupName="lang" Content="English" Click="UseEnglish" /></StackPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource opt_lang}"><v:Choice x:Name="LangAr" Style="{StaticResource Chip}" GroupName="lang" Content="العربية" Click="UseArabic" /><v:Choice x:Name="LangEn" Style="{StaticResource Chip}" Margin="3,0,0,0" GroupName="lang" Content="English" Click="UseEnglish" /></StackPanel>
             <TextBlock Style="{StaticResource Title}" Text="{DynamicResource set_title}" TextWrapping="NoWrap" />
             <TextBlock x:Name="SettingsMessage" Text="{Binding Message}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="18,0" AutomationProperties.LiveSetting="Polite" />
           </DockPanel>
@@ -355,7 +355,7 @@
                           <TextBlock Text="{Binding Value}" Width="66" TextAlignment="Center" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                           <Button Style="{StaticResource Step}" Content="+" Command="{Binding More}" IsEnabled="{Binding CanMore}" AutomationProperties.Name="{Binding MoreName}" />
                         </StackPanel>
-                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="8,0,0,0" IsChecked="{Binding On, Mode=OneWay}" Command="{Binding Flip}" AutomationProperties.Name="{Binding Name}" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}" />
+                        <v:Switch DockPanel.Dock="Right" Style="{StaticResource Switch}" Margin="8,0,0,0" IsChecked="{Binding On, Mode=OneWay}" Command="{Binding Flip}" AutomationProperties.Name="{Binding Name}" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}" />
                         <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="Bold" TextWrapping="Wrap" /><TextBlock Text="{Binding Why}" FontSize="13" Foreground="{StaticResource Soft}" TextWrapping="Wrap" /></StackPanel>
                       </DockPanel>
                     </Border>

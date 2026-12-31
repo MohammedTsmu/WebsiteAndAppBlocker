@@ -14,7 +14,7 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
-    <Resource Include="Assets\*.ttf;Assets\app.ico;Assets\app.png" />
+    <Resource Include="Assets\*.ttf;Assets\app.ico;Assets\app.png;Assets\*.wav" />
     <ProjectReference Include="..\Locker.Core\Locker.Core.csproj" />
     <InternalsVisibleTo Include="Locker.App.Shots" />
   </ItemGroup>

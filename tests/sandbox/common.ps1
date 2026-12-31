@@ -99,4 +99,24 @@ function Find-Part($name) {
     $window.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name)) | Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
 }
 function Press($name) { (Find-Part $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-function Pick($name) { (Find-Part $name).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+# Finds a part, and says what was there instead when it takes a while.
+function Wait-Part($name) {
+    $from = Get-Date
+    while ($true) {
+        $part = try { Find-Part $name } catch { $null }
+        $ms = [int]((Get-Date) - $from).TotalMilliseconds
+        if ($part) { if ($missed) { Say "  '$name' came after $ms ms" }; return $part }
+        if (-not $missed) {
+            $missed = $true; Shot "missing-$name"
+            $p = Get-Process Locker.App -ErrorAction SilentlyContinue
+            Say "  '$name' is missing: running $(@($p).Count), window $($p.MainWindowHandle) '$($p.MainWindowTitle)', answers $($p.Responding)"
+            try {
+                $all = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
+                Say "  parts: $((@($all) | Select-Object -First 25 | ForEach-Object { "$($_.Current.Name)$(if ($_.Current.IsOffscreen) { ' (hidden)' })" }) -join ' | ')"
+            } catch { Say "  parts: $_" }
+        }
+        if ($ms -gt 10000) { throw "'$name' never came" }
+        Start-Sleep -Milliseconds 200
+    }
+}
+function Pick($name) { (Wait-Part $name).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }

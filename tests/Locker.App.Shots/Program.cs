@@ -23,6 +23,7 @@ var thread = new Thread(() =>
     foreach (var language in args.Length > 1 ? [args[1]] : new[] { "ar", "en" })
     {
         Texts.Use(language);
+        Sounds.Wanted = true;
         Shoot(language, "now", new());
         Shoot(language, "running", new(), "start");
         Shoot(language, "list", new());

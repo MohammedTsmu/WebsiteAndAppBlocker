@@ -27,6 +27,7 @@ partial class App : Application
 
         Texts.Use(Settings.Load().LanguageOrDefault);
         Views.Motion.Wanted = demo || Settings.Load().Motion;
+        Sounds.Wanted = demo || Settings.Load().Sounds;
         model = new(demo ? new DemoBackend() : new ServiceBackend());
         window = new(model);
         window.LanguageChanged += BuildTray;
@@ -71,6 +72,7 @@ partial class App : Application
         Open();
         window.Topmost = true; // Windows may not let it take the focus, but it has to be seen
         window.Topmost = false;
+        Sounds.Play("ask");
     }
 
     void Open()
@@ -108,10 +110,15 @@ partial class App : Application
         Settings.Save(s => s with { TrayExplained = true });
     }
 
-    void Say(string key, params object[] args) => tray?.ShowBalloonTip(5000, Texts.Get("app"), Texts.Get(key, args), Forms.ToolTipIcon.None);
+    void Say(string key, params object[] args) => Tell(Texts.Get(key, args));
 
     /// <summary>The same, followed by the person's own plan.</summary>
-    void SayPlan(string key, params object[] args) => tray?.ShowBalloonTip(6000, Texts.Get("app"), $"{Texts.Get(key, args)}\n{model.MyPlan}".TrimEnd(), Forms.ToolTipIcon.None);
+    void SayPlan(string key, params object[] args) => Tell($"{Texts.Get(key, args)}\n{model.MyPlan}".TrimEnd());
+
+    void Tell(string text)
+    {
+        if (tray is not null && !QuietNotice.Show(tray, Texts.Get("app"), text)) tray.ShowBalloonTip(5000, Texts.Get("app"), text, Forms.ToolTipIcon.None);
+    }
 
     async Task LookForVpn()
     {
@@ -126,14 +133,16 @@ partial class App : Application
     void Announce(StateView before, StateView now)
     {
         bool Shut(StateView s) => s.Locked && !s.OnBreak && !s.Resting;
+        string? sound = null;
         if (!Shut(before) && Shut(now))
         {
+            sound = "lock";
             var apps = now.Targets.Where(t => t.Enabled && t.Kind == TargetKind.App).Select(t => t.Name).ToList();
             if (apps.Count > 0) Say("say_start");
             if (!model.IsDemo) OpenApps.AskToClose(now.Options.CloseVpn ? [.. apps, .. Catalog.VpnApps] : apps);
         }
-        else if (before.Locked && !now.Locked) Say("say_end");
-        else if (!before.Resting && now.Resting) Say("say_rest", Texts.Minutes((now.RemainingSeconds + 30) / 60));
+        else if (before.Locked && !now.Locked) { sound = "end"; Say("say_end"); }
+        else if (!before.Resting && now.Resting) { sound = "rest"; Say("say_rest", Texts.Minutes((now.RemainingSeconds + 30) / 60)); }
         else if (Shut(now) && Tries(now) > Tries(before)) SayPlan("say_try", Texts.Clock(now.RemainingSeconds));
         else if (!now.Locked && now.Ask is null && before.Ask is null && Tries(now) > Tries(before)) SayPlan("say_try_spent");
 
@@ -141,7 +150,7 @@ partial class App : Application
         {
             int left = t.Limit * 60 - (now.Used?.GetValueOrDefault(t.Name) ?? 0), was = t.Limit * 60 - (before.Used?.GetValueOrDefault(t.Name) ?? 0);
             if (left > 5 * 60) near.Remove(t.Name); // a new day, or a higher limit
-            else if (left > 0 && was > left && t.Limit > 5 && now.Options.NearLimit && near.Add(t.Name)) Say("say_near", t.Name, Texts.Minutes((left + 59) / 60));
+            else if (left > 0 && was > left && t.Limit > 5 && now.Options.NearLimit && near.Add(t.Name)) { sound ??= "near"; Say("say_near", t.Name, Texts.Minutes((left + 59) / 60)); }
             else if (left <= 0 && was > 0)
             {
                 SayPlan("say_spent", t.Name);
@@ -153,8 +162,11 @@ partial class App : Application
         if (now is { Locked: false, NextStart: { } next } && soon > 0 && next - DateTime.Now <= TimeSpan.FromMinutes(soon) && reminded != next)
         {
             reminded = next;
+            sound ??= "near";
             Say("say_soon", Texts.Minutes(Math.Max(1, (int)Math.Ceiling((next - DateTime.Now).TotalMinutes))));
         }
+
+        if (sound is not null) Sounds.Play(sound); // never two at once
 
         static int Tries(StateView s) => s.Days.Sum(d => d.Attempts);
     }

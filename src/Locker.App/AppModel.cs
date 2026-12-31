@@ -438,7 +438,7 @@ sealed class AppModel(IBackend backend) : Observable
         new("set_time", [N("focus", o => o.Focus, (o, v) => o with { Focus = v }), N("rest", o => o.Rest, (o, v) => o with { Rest = v }), N("rounds", o => o.Rounds, (o, v) => o with { Rounds = v }, minutes: false)]),
         new("set_power", [B("strict", o => o.Strict, (o, v) => o with { Strict = v }), B("tomorrow", o => o.Tomorrow, (o, v) => o with { Tomorrow = v }), N("wait", o => o.WaitMinutes, (o, v) => o with { WaitMinutes = v }), N("break", o => o.BreakMinutes, (o, v) => o with { BreakMinutes = v })]),
         new("set_vpn", [B("browser", o => o.Browser, (o, v) => o with { Browser = v }), B("kill", o => o.CloseVpn, (o, v) => o with { CloseVpn = v }), B("warn", o => o.WarnVpn, (o, v) => o with { WarnVpn = v })]),
-        new("set_notes", [N("soon", o => o.SoonMinutes, (o, v) => o with { SoonMinutes = v }), B("near", o => o.NearLimit, (o, v) => o with { NearLimit = v }), new("motion", () => Views.Motion.Wanted, v => { UseMotion(v); return Task.CompletedTask; })]),
+        new("set_notes", [N("soon", o => o.SoonMinutes, (o, v) => o with { SoonMinutes = v }), B("near", o => o.NearLimit, (o, v) => o with { NearLimit = v }), ..Sounds.Included ? new SettingRow[] { new("sounds", () => Sounds.Wanted, v => { UseSounds(v); if (v) Sounds.Play("near"); return Task.CompletedTask; }) } : [], new("motion", () => Views.Motion.Wanted, v => { UseMotion(v); return Task.CompletedTask; })]),
     ];
     SettingRow N(string name, Func<Options, int> get, Func<Options, int, Options> set, bool minutes = true) => new(name, () => get(Settled), v => Change(set(Settled, v)), minutes, () => get(Settled) == get(State.Options) ? null : Texts.Get("set_later_now", Texts.Get("minutes_short", get(State.Options))));
     SettingRow B(string name, Func<Options, bool> get, Func<Options, bool, Options> set) => new(name, () => get(Settled), v => Change(set(Settled, v)), () => get(Settled) == get(State.Options) ? null : Texts.Get("set_later_off"));
@@ -461,6 +461,12 @@ sealed class AppModel(IBackend backend) : Observable
         if (!IsDemo) Settings.Save(s => s with { Motion = on });
     }
 
+    void UseSounds(bool on)
+    {
+        Sounds.Wanted = on;
+        if (!IsDemo) Settings.Save(s => s with { Sounds = on });
+    }
+
     public ICommand Reset => field ??= new Command(async _ =>
     {
         if (State.Locked && State.Options.Strict) { Message = Texts.Get("set_no_reset"); Refused?.Invoke(); return; }
@@ -468,7 +474,7 @@ sealed class AppModel(IBackend backend) : Observable
         var r = await Run(new("options", Options: next));
         if (!r.Ok) return;
         var undone = replaced is not null;
-        if (!undone) UseMotion(true);
+        if (!undone) { UseMotion(true); UseSounds(true); }
         replaced = undone ? null : before;
         if (r.Text != "later") Message = Texts.Get(undone ? "set_was_undone" : "set_was_reset");
         ChangedAll();

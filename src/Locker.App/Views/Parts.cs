@@ -82,7 +82,7 @@ sealed class WeekGrid : Grid
             for (var d = 0; d < 7; d++)
             {
                 var slot = d * 24 + h;
-                var cell = new ToggleButton { Template = CellTemplate, Margin = new(1.5), IsChecked = shown.Contains(slot), Cursor = Cursors.Hand };
+                var cell = new HourCell { Template = CellTemplate, Margin = new(1.5), IsChecked = shown.Contains(slot), Cursor = Cursors.Hand };
                 AutomationProperties.SetName(cell, Texts.Get("cell", Texts.Day((DayOfWeek)d), $"{h}:00"));
                 cell.PreviewMouseLeftButtonDown += (_, e) => { painting = cell.IsChecked != true; cell.IsChecked = painting; cell.Focus(); CaptureMouse(); e.Handled = true; };
                 cell.Click += (_, _) => Send(); // keyboard

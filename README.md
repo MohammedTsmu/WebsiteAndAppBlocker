@@ -24,6 +24,7 @@ Put distracting websites and apps in a locker while you study or work. Free, ope
 - **One short break** in a single lock.
 - **Strict mode**: during a lock you can tighten the rules, but not loosen them.
 - **Stands up to a VPN or proxy** in Chrome and Edge, if you turn on blocking inside the browser.
+- **Five short sounds**, for a lock, its end, a rest, the pause and a notice. A try to open a locked app stays silent. You can turn them off.
 - **Settings for all of it**, each with sensible bounds.
 - **Optional password** with a recovery code.
 - **History** of locked time and tries to open blocked apps. It stays on your computer.
@@ -121,6 +122,7 @@ dotnet run --project src/Locker.App -- --demo
 - **استراحة قصيرة واحدة** في القفل الواحد.
 - **وضع صارم**: أثناء القفل تشدّد القواعد ولا تخفّفها.
 - **يقاوم الـVPN والبروكسي** في Chrome وEdge إذا فعّلت «حجب داخل المتصفح». أعد فتح المتصفح بعد بدء القفل، وبعد انتهائه إن بقي موقع محجوبًا. لا يشمل Firefox، ولا يرى البرنامج إضافات الـVPN داخل المتصفح.
+- **خمسة أصوات قصيرة** للقفل وانتهائه والراحة والوقفة والتنبيه. محاولة فتح تطبيق مقفل تبقى صامتة، وتستطيع إيقاف الأصوات.
 - **إعدادات لكل ذلك**، ولكل إعداد حدود واضحة.
 - **كلمة مرور اختيارية** مع رمز استرداد.
 - **سجل** يبقى على جهازك فقط.

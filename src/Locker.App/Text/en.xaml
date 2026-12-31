@@ -147,7 +147,7 @@
   <s:String x:Key="set_time">Focus and rest</s:String>
   <s:String x:Key="set_power">Strength</s:String>
   <s:String x:Key="set_vpn">VPN and proxy</s:String>
-  <s:String x:Key="set_notes">Notices and motion</s:String>
+  <s:String x:Key="set_notes">Notices, sound and motion</s:String>
   <s:String x:Key="set_focus">Focus time</s:String>
   <s:String x:Key="set_focus_why">{0} to {1} minutes</s:String>
   <s:String x:Key="set_rest">Rest time</s:String>
@@ -170,6 +170,8 @@
   <s:String x:Key="set_soon_why">{0} to {1} minutes</s:String>
   <s:String x:Key="set_near">Notice near a daily limit</s:String>
   <s:String x:Key="set_near_why">When five minutes are left</s:String>
+  <s:String x:Key="set_sounds">Sounds</s:String>
+  <s:String x:Key="set_sounds_why">Five short ones, and none when you try</s:String>
   <s:String x:Key="set_motion">Motion</s:String>
   <s:String x:Key="set_motion_why">Stops by itself if Windows turns it off</s:String>
   <s:String x:Key="set_less">Lower: {0}</s:String>

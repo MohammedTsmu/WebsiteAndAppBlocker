@@ -147,7 +147,7 @@
   <s:String x:Key="set_time">التركيز والراحة</s:String>
   <s:String x:Key="set_power">قوة القفل</s:String>
   <s:String x:Key="set_vpn">الـVPN والبروكسي</s:String>
-  <s:String x:Key="set_notes">التنبيهات والحركة</s:String>
+  <s:String x:Key="set_notes">التنبيهات والصوت والحركة</s:String>
   <s:String x:Key="set_focus">مدة التركيز</s:String>
   <s:String x:Key="set_focus_why">من {0} إلى {1} دقيقة</s:String>
   <s:String x:Key="set_rest">مدة الراحة</s:String>
@@ -170,6 +170,8 @@
   <s:String x:Key="set_soon_why">من {0} إلى {1} دقيقة</s:String>
   <s:String x:Key="set_near">تنبيه قرب الحد اليومي</s:String>
   <s:String x:Key="set_near_why">عندما تبقى خمس دقائق</s:String>
+  <s:String x:Key="set_sounds">الأصوات</s:String>
+  <s:String x:Key="set_sounds_why">خمسة أصوات قصيرة، ولا صوت عند المحاولة</s:String>
   <s:String x:Key="set_motion">الحركات</s:String>
   <s:String x:Key="set_motion_why">تتوقف وحدها إذا أوقفها ويندوز</s:String>
   <s:String x:Key="set_less">قلّل {0}</s:String>

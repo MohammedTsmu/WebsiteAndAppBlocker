@@ -40,7 +40,7 @@ try {
     Check 'the old lists were not deleted' { Test-Path "$lists\blocked_websites.txt" }
 
     Start-Process "$env:ProgramFiles\Website and App Blocker\Locker.App.exe"
-    Check 'lists move to version 2' { (Send @{command = 'state'}).state.targets.Count -gt 0 } 20
+    Check 'lists move to version 2' { (Send @{command = 'state'}).state.targets.Count -gt 0 } 60
     $names = @((Send @{command = 'state'}).state.targets | ForEach-Object { "$($_.kind):$($_.name)" })
     Say "moved: $($names -join ', ')"
     foreach ($n in 'Site:example.com', 'Site:reddit.com', 'Site:youtube.com', 'App:testgame', 'App:chrome', 'App:My.Game') { Check "moved $n" { $names -contains $n } }

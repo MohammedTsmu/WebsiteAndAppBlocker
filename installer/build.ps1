@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $root 'out'
 $version = ([xml](Get-Content "$root\Directory.Build.props")).SelectSingleNode('//Version').InnerText
+if (-not (Test-Path "$root\src\Locker.App\Assets\lock.wav")) { Write-Warning 'No sound files in src\Locker.App\Assets: this program will be silent. See THIRD-PARTY.txt.' }
 function Invoke-Step { & $args[0] $args[1..($args.Count - 1)]; if ($LASTEXITCODE) { throw "$($args[0]) failed" } }
 
 "$out\app", "$out\*.exe" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force

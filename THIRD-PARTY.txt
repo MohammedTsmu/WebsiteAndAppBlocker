@@ -4,6 +4,12 @@ Cairo font (src/Locker.App/Assets/Cairo_*.ttf)
   Copyright 2009 The Cairo Project Authors (https://github.com/Gue3bara/Cairo)
   SIL Open Font License, Version 1.1: https://openfontlicense.org
 
+Sounds (src/Locker.App/Assets/*.wav)
+  Made with ElevenLabs Sound Effects: https://elevenlabs.io/creative-terms
+  Not covered by this project's license. They are here only to build this program, and are not
+  to be used or passed on apart from it. If you remove or replace them, the program still works:
+  without them it is silent.
+
 .NET runtime and libraries
   Copyright (c) .NET Foundation and Contributors
   MIT License: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
